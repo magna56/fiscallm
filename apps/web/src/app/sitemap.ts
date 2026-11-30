@@ -32,6 +32,7 @@ export const PAGES: [string, number][] = [
   ["/changelog", 0.4],
   ["/roadmap", 0.5],
   ["/guides", 0.7],
+  ["/guides/cheaper-model-for-free-users", 0.8],
   ["/guides/ai-app-annual-plan", 0.8],
   ["/guides/ai-usage-limits-by-plan", 0.9],
   ["/guides/byok-vs-managed-ai-keys", 0.8],

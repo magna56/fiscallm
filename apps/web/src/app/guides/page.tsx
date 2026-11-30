@@ -10,6 +10,11 @@ export const metadata: Metadata = {
 
 const GUIDES = [
   {
+    href: "/guides/cheaper-model-for-free-users",
+    title: "Should free users get a cheaper AI model than paid users?",
+    body: "What a smaller model for free users saves, what it costs in quality, and how to pick the model by plan.",
+  },
+  {
     href: "/guides/byok-vs-managed-ai-keys",
     title: "Should your AI app let users bring their own API key?",
     body: "Bring your own key or your keys on a paid plan: what each costs you, who carries the risk, and when to offer both.",

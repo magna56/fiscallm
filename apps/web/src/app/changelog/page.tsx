@@ -9,6 +9,12 @@ export const metadata: Metadata = {
 
 const ENTRIES: { date: string; items: string[] }[] = [
   {
+    date: "2026-11-30",
+    items: [
+      "New guide: should free users get a cheaper AI model than paid users? What a smaller model saves on the free tier, the quality tradeoff, and choosing the model by plan.",
+    ],
+  },
+  {
     date: "2026-11-27",
     items: [
       "New guide: should your AI app let users bring their own API key? Managed keys against BYOK, the price floor by usage, and offering both.",

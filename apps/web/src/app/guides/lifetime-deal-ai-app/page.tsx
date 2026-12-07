@@ -39,7 +39,7 @@ const FAQ: [string, string][] = [
   ],
   [
     "What does lifetime mean when the AI model gets replaced?",
-    "Say it in your terms. Define lifetime as the life of the product, not of the model, and keep the right to change which model serves requests. Prices of models change, so keep the monthly limit under your control.",
+    "Say it in your terms. Define lifetime as the life of the product, not of one model, and keep the right to change which model serves requests. Model prices change, so keep the monthly limit under your control.",
   ],
 ];
 
@@ -61,7 +61,7 @@ export default function Guide() {
       </p>
       <p>
         On the App Store, a one-time purchase is a non-consumable in-app purchase, which Apple describes as content that does not expire. You get paid
-        once, the store takes its fee once, and the user keeps access. Nothing in that purchase type stops the AI cost.
+        once and the user keeps access. Nothing in that purchase type stops the AI cost.
       </p>
 
       <h2 id="floor">1. Price it on years of use</h2>
@@ -88,7 +88,7 @@ export default function Guide() {
         </tbody>
       </table>
       <p>
-        Many lifetime deals fail because they are priced on one year of use and the user stays for five. Pick the number of years honestly, and
+        A lifetime price based on one year of use loses money if the user stays for five. Pick the number of years honestly, and
         remember that a typical user is not the one you need to plan for. See <Link href="/guides/how-to-price-an-ai-app">how to price an AI app</Link>.
       </p>
 

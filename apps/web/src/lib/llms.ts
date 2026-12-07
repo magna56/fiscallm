@@ -7,6 +7,7 @@ import { breakEven, MESSAGE, messageCost, PLAN, perM, TEXT_MODELS, usd } from ".
 const BASE = "https://fiscallm.com";
 
 export const GUIDE_LINKS: [string, string, string][] = [
+  ["/guides/lifetime-deal-ai-app", "Should an AI app sell a lifetime plan? What a one-time price must cover", "lifetime price from AI cost per action, years of use, store fee and target margin, heavy users, monthly limit"],
   ["/guides/cheaper-model-for-free-users", "Should free users get a cheaper AI model than paid users?", "smaller model for the free tier, cost per free user, quality tradeoff, choosing the model by plan"],
   ["/guides/byok-vs-managed-ai-keys", "Should your AI app let users bring their own API key?", "BYOK vs managed keys: AI cost, who carries the risk, price floor by usage, offering both"],
   ["/guides/ai-app-annual-plan", "Should an AI app offer an annual plan? Discount, margin and refund risk", "annual vs monthly price, margin per month at the store fee, keeping a monthly AI limit, refund cost"],

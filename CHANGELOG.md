@@ -2,6 +2,9 @@
 
 All notable changes. Newest first. Dates are when the change went live on fiscallm.com.
 
+## 2026-12-07
+- **New guide**: [Should an AI app sell a lifetime plan?](https://fiscallm.com/guides/lifetime-deal-ai-app) The lowest lifetime price from AI cost, years of use and the store fee, and the monthly limit that keeps it safe.
+
 ## 2026-11-30
 - **New guide**: [Should free users get a cheaper AI model than paid users?](https://fiscallm.com/guides/cheaper-model-for-free-users) What a smaller model saves on the free tier, the quality tradeoff, and choosing the model by plan.
 

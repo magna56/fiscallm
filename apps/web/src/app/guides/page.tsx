@@ -10,6 +10,11 @@ export const metadata: Metadata = {
 
 const GUIDES = [
   {
+    href: "/guides/lifetime-deal-ai-app",
+    title: "Should an AI app sell a lifetime plan? What a one-time price must cover",
+    body: "The lowest lifetime price from AI cost, years of use and the store fee, and the monthly limit that keeps it safe.",
+  },
+  {
     href: "/guides/cheaper-model-for-free-users",
     title: "Should free users get a cheaper AI model than paid users?",
     body: "What a smaller model for free users saves, what it costs in quality, and how to pick the model by plan.",

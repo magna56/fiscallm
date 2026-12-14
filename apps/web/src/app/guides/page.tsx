@@ -10,6 +10,11 @@ export const metadata: Metadata = {
 
 const GUIDES = [
   {
+    href: "/guides/stop-free-tier-abuse-ai-app",
+    title: "How to stop people abusing your AI app's free tier with many accounts",
+    body: "What many free accounts cost, and how a small grant, verification, backend limits and a free-tier spending ceiling contain it.",
+  },
+  {
     href: "/guides/lifetime-deal-ai-app",
     title: "Should an AI app sell a lifetime plan? What a one-time price must cover",
     body: "The lowest lifetime price from AI cost, years of use and the store fee, and the monthly limit that keeps it safe.",

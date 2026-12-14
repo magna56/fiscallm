@@ -2,6 +2,9 @@
 
 All notable changes. Newest first. Dates are when the change went live on fiscallm.com.
 
+## 2026-12-14
+- **New guide**: [How to stop people abusing your AI app's free tier with many accounts](https://fiscallm.com/guides/stop-free-tier-abuse-ai-app) What fake accounts cost, a small one-time grant, verification, backend limits and a spending ceiling for the free tier.
+
 ## 2026-12-07
 - **New guide**: [Should an AI app sell a lifetime plan?](https://fiscallm.com/guides/lifetime-deal-ai-app) The lowest lifetime price from AI cost, years of use and the store fee, and the monthly limit that keeps it safe.
 

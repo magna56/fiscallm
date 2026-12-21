@@ -9,6 +9,12 @@ export const metadata: Metadata = {
 
 const ENTRIES: { date: string; items: string[] }[] = [
   {
+    date: "2026-12-21",
+    items: [
+      "New guide: what should happen when a user hits their AI limit? What the limit screen should show, upgrade or top-up pack, and the lowest pack price that keeps your margin.",
+    ],
+  },
+  {
     date: "2026-12-14",
     items: [
       "New guide: how to stop people abusing your AI app's free tier with many accounts. What fake accounts cost, a small one-time grant, verification, backend limits and a spending ceiling for the free tier.",

@@ -10,6 +10,11 @@ export const metadata: Metadata = {
 
 const GUIDES = [
   {
+    href: "/guides/ai-app-user-hits-limit",
+    title: "What should happen when a user hits their AI limit? Upgrade, top-up or wait",
+    body: "What the limit screen should show, when to offer an upgrade or a top-up pack, and the lowest pack price that keeps your margin.",
+  },
+  {
     href: "/guides/stop-free-tier-abuse-ai-app",
     title: "How to stop people abusing your AI app's free tier with many accounts",
     body: "What many free accounts cost, and how a small grant, verification, backend limits and a free-tier spending ceiling contain it.",

@@ -2,6 +2,9 @@
 
 All notable changes. Newest first. Dates are when the change went live on fiscallm.com.
 
+## 2026-12-21
+- **New guide**: [What should happen when a user hits their AI limit?](https://fiscallm.com/guides/ai-app-user-hits-limit) What the limit screen should show, upgrade or top-up pack, and the lowest pack price that keeps your margin.
+
 ## 2026-12-14
 - **New guide**: [How to stop people abusing your AI app's free tier with many accounts](https://fiscallm.com/guides/stop-free-tier-abuse-ai-app) What fake accounts cost, a small one-time grant, verification, backend limits and a spending ceiling for the free tier.
 

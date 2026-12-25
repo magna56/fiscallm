@@ -98,6 +98,9 @@ export function PricingPlanner({ models, initial }: { models: CalcModel[]; initi
 
   useEffect(() => {
     const h = readHash();
+    // The shared plan lives in the URL hash, which only exists in the browser,
+    // so it is applied once after hydration rather than in the initial state.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (h) setS((p) => ({ ...p, ...h, paid: Array.isArray(h.paid) && h.paid.length ? h.paid : p.paid }));
   }, []);
 

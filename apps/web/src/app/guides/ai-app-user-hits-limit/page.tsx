@@ -51,7 +51,7 @@ export default function Guide() {
       <p>
         <strong>In short:</strong> when a user hits their limit, block the AI call on your backend and show a screen with three things: how much they used,
         when it resets, and one clear way to get more. That way is an upgrade if a bigger plan exists, or a top-up pack priced from your cost per action. On{" "}
-        {m.name}, a pack of {packSize} actions needs to cost at least {priceUsd(packPrice)} to keep a 70% AI margin with the planner's default 15% store fee. The{" "}
+        {m.name}, a pack of {packSize} actions needs to cost at least {priceUsd(packPrice)} to keep a 70% AI margin with the planner&apos;s default 15% store fee. The{" "}
         <Link href="/pricing-planner">free pricing planner</Link> works this out for any model.
       </p>
 

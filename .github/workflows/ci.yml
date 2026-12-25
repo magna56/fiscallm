@@ -26,7 +26,8 @@ jobs:
 
   python:
     name: Python SDK tests
-    runs-on: ubuntu-latest
+    # Python 3.9 is not available on the newest Ubuntu runner image.
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         python-version: ["3.9", "3.13"]

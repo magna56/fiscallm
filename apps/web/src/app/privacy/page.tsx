@@ -61,6 +61,11 @@ export default function PrivacyPage() {
           cookie of our own for 90 days. If you then create an account, Google is told that the ad led to a sign-up. Your email and account details
           are never sent to Google, and nothing is loaded for visitors who did not come from an ad.
         </p>
+        <p>
+          On your first visit we set one first-party cookie, <code>fl_src</code>, for 180 days. It holds only where you came from: the campaign
+          tags in the link (such as <code>utm_source</code>) or the name of the referring website, or &quot;direct&quot;. If you create an account,
+          this source is included in the sign-up notice we send ourselves, so we know which posts and pages are useful. It is never shared.
+        </p>
 
         <h2>Retention and deletion</h2>
         <ul>

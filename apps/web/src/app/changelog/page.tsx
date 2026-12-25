@@ -9,6 +9,14 @@ export const metadata: Metadata = {
 
 const ENTRIES: { date: string; items: string[] }[] = [
   {
+    date: "2026-12-25",
+    items: [
+      "npx fiscallm 0.9.0: prices Claude Opus 5.6 and Sonnet 5.6, and ends with a short line linking the repo.",
+      "Homepage and README lead with the live demo and a Star on GitHub button, with checkable facts (MIT, no paid plans, npm downloads, MCP registry) instead of claims.",
+      "A first-party cookie remembers where a visitor first came from and adds it to our own sign-up notice; see the privacy policy.",
+    ],
+  },
+  {
     date: "2026-12-21",
     items: [
       "New guide: what should happen when a user hits their AI limit? What the limit screen should show, upgrade or top-up pack, and the lowest pack price that keeps your margin.",

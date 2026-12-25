@@ -217,7 +217,8 @@ async function main() {
   }
   console.log(`\nAt API list prices. On a subscription plan you pay the plan, not this.`);
   if (total.unpriced) console.log(`${total.unpriced} calls used models not in the price table and are not counted.`);
-  console.log(`Your whole team, every AI tool, one page (free, open source): https://fiscallm.com`);
+  console.log(`\nMeasured with fiscallm (free, MIT): github.com/magna56/fiscallm`);
+  console.log(`Whole team on one page, or AI cost per user of your own app: https://fiscallm.com?utm_source=cli&utm_medium=npx`);
 }
 
 main().catch((e) => {

@@ -4,6 +4,17 @@ import type { ReactNode } from "react";
 
 export const CONTACT = "theaicommit@gmail.com";
 
+export const REPO = "https://github.com/magna56/fiscallm";
+
+/** GitHub mark plus a star, for the "Star on GitHub" buttons. */
+export function GitHubStar({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true" className={className} fill="currentColor">
+      <path d="M8 .2a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.88.87 2.34.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.22 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 8 .2Z" />
+    </svg>
+  );
+}
+
 export function Logo() {
   return (
     <span className="flex items-center gap-2 text-lg font-semibold tracking-tight">
@@ -27,13 +38,14 @@ export function SiteHeader() {
           <Link href="/for-teams" className="hidden rounded-full px-3 py-1.5 text-muted hover:text-foreground lg:block">
             For teams
           </Link>
-          <a href="https://github.com/magna56/fiscallm" className="hidden rounded-full px-3 py-1.5 text-muted hover:text-foreground md:block">
-            GitHub
+          <a href={REPO} className="flex items-center gap-1.5 rounded-full border border-black/10 px-3 py-1.5 font-medium hover:bg-black/[0.03]">
+            <GitHubStar />
+            <span className="hidden sm:inline">Star</span>
           </a>
           <Link href="/docs" className="rounded-full px-3 py-1.5 text-muted hover:text-foreground">
             Docs
           </Link>
-          <Link href="/login" className="rounded-full px-3 py-1.5 text-muted hover:text-foreground">
+          <Link href="/login" className="hidden rounded-full px-3 py-1.5 text-muted hover:text-foreground sm:block">
             Sign in
           </Link>
           <Link href="/login" className="rounded-full bg-foreground px-4 py-1.5 font-medium text-white transition hover:opacity-85">
@@ -56,8 +68,11 @@ export function SiteFooter() {
             <a href="https://www.linkedin.com/in/mayur-agnani/" rel="noopener" className="underline hover:text-foreground">
               Mayur
             </a>
-            , open source (MIT)
+            , open source (MIT), no paid plans
           </span>
+          <a href={REPO} className="mt-1 inline-flex w-fit items-center gap-1.5 rounded-full border border-black/10 px-3 py-1 text-xs font-medium text-foreground hover:bg-black/[0.03]">
+            <GitHubStar className="h-3.5 w-3.5" /> Star FiscaLLM on GitHub
+          </a>
         </div>
         <nav className="flex flex-wrap gap-5">
           <Link href="/docs" className="hover:text-foreground">Docs</Link>

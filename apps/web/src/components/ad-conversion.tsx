@@ -31,9 +31,30 @@ function loadGtag(): Gtag {
 
 const hasMarker = () => document.cookie.split("; ").some((c) => c === `${MARKER}=1`);
 
-/** On any page: remember an ad click, so a later sign-up can be counted. */
+/** First-party, first-touch source: utm_source/medium/campaign, or the referring site. */
+export const SOURCE_COOKIE = "fl_src";
+
+function captureSource() {
+  try {
+    if (document.cookie.split("; ").some((c) => c.startsWith(`${SOURCE_COOKIE}=`))) return;
+    const q = new URLSearchParams(location.search);
+    const utm = ["utm_source", "utm_medium", "utm_campaign"].map((k) => (q.get(k) ?? "").replace(/[^\w.-]/g, "").slice(0, 40));
+    let src = utm[0] ? utm.join("/") : "";
+    if (!src && document.referrer) {
+      const host = new URL(document.referrer).hostname;
+      if (host && host !== location.hostname) src = `ref/${host}`;
+    }
+    if (!src) src = "direct";
+    document.cookie = `${SOURCE_COOKIE}=${encodeURIComponent(src)}; max-age=${180 * 86_400}; path=/; samesite=lax; secure`;
+  } catch {
+    // ignored: the source is a nice-to-have
+  }
+}
+
+/** On any page: remember where the visitor first came from, and an ad click, so a later sign-up can be attributed. */
 export function AdClickCapture() {
   useEffect(() => {
+    captureSource();
     if (!new URLSearchParams(location.search).has("gclid")) return;
     document.cookie = `${MARKER}=1; max-age=${90 * 86_400}; path=/; samesite=lax; secure`;
     loadGtag();

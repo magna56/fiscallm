@@ -9,6 +9,8 @@ export interface NewSignup {
   teamSize: string | null;
   /** How many accounts exist now, this one included. */
   total: number;
+  /** First-touch source from the fl_src cookie, e.g. "hn/social/showhn-replay" or "ref/github.com". */
+  source?: string | null;
 }
 
 /**
@@ -27,6 +29,7 @@ export async function notifyNewSignup(s: NewSignup): Promise<void> {
     `Website:   ${s.website ?? "-"}`,
     `Role:      ${s.role ?? "-"}`,
     `Team size: ${s.teamSize ?? "-"}`,
+    `Source:    ${s.source ?? "unknown"}`,
     "",
     "Reply to this email to reach them.",
   ];

@@ -2,7 +2,8 @@ import Link from "next/link";
 import { Actions, CodeSection, HowItWorks, PlanLimits, Problem, SectionHead, Solution } from "@/components/app-sections";
 import { DashboardPreview } from "@/components/dashboard-preview";
 import { PricingPlanner } from "@/components/pricing-planner";
-import { CONTACT, SiteFooter, SiteHeader } from "@/components/site";
+import { CONTACT, GitHubStar, REPO, SiteFooter, SiteHeader } from "@/components/site";
+import { npmMonthlyDownloads } from "@/lib/proof";
 import { calcModels } from "@/lib/models";
 
 const JSON_LD = {
@@ -61,13 +62,17 @@ export default function Home() {
             against what they pay. No paid plans.
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
-            <a href="#planner" className="rounded-full bg-foreground px-6 py-3 font-medium text-white shadow-lg shadow-black/10 transition hover:-translate-y-0.5">
-              Plan your pricing
-            </a>
-            <Link href="/demo" className="glass rounded-full border border-black/10 px-6 py-3 font-medium transition hover:-translate-y-0.5">
-              Try the demo
+            <Link href="/demo" className="rounded-full bg-foreground px-6 py-3 font-medium text-white shadow-lg shadow-black/10 transition hover:-translate-y-0.5">
+              See your losing users: live demo
             </Link>
+            <a href={REPO} className="glass flex items-center gap-2 rounded-full border border-black/10 px-6 py-3 font-medium transition hover:-translate-y-0.5">
+              <GitHubStar /> Star on GitHub
+            </a>
           </div>
+          <p className="mt-4 text-sm text-muted">
+            Pricing a new app? <a href="#planner" className="underline">Plan prices and free-tier limits first</a>, no sign-up.
+          </p>
+          <Proof />
         </section>
 
         <section id="planner" className="mx-auto w-full max-w-4xl scroll-mt-20 px-4 pt-20 sm:px-6">
@@ -114,5 +119,32 @@ export default function Home() {
       </main>
       <SiteFooter />
     </div>
+  );
+}
+
+/** Artifact proof: things a visitor can check, no invented social proof. */
+async function Proof() {
+  const npm = await npmMonthlyDownloads();
+  const items = [
+    "MIT license",
+    "No paid plans",
+    "Self-host or use ours",
+    ...(npm ? [`${npm.toLocaleString("en-US")} npm downloads last month`] : []),
+  ];
+  return (
+    <ul className="mx-auto mt-8 flex max-w-3xl flex-wrap justify-center gap-x-5 gap-y-2 text-xs text-muted">
+      {items.map((t) => (
+        <li key={t} className="flex items-center gap-1.5">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+          {t}
+        </li>
+      ))}
+      <li>
+        <a href="/mcp" className="flex items-center gap-1.5 underline">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+          Listed in the official MCP registry
+        </a>
+      </li>
+    </ul>
   );
 }

@@ -4,6 +4,22 @@
 
 **Free, open-source tools to make sure every user of your AI app or website pays for their AI.**
 
+**Plan price says +$6. Webhook truth says -$4.** FiscaLLM shows what each user of your AI app costs you against what they actually paid, net of store cut, fees, trials and refunds, and lets you cap or paywall them before they lose you money. Free, MIT, self-hostable, no paid plans.
+
+**Try it in 30 seconds**, no account:
+
+```sh
+npx fiscallm   # what your Claude Code and Codex usage cost, from the logs on your machine; nothing is sent
+```
+
+Or [plan your AI app's prices](https://fiscallm.com/pricing-planner) or [open the live demo](https://fiscallm.com/demo), no sign-up either.
+
+![FiscaLLM dashboard on sample data: AI cost, net revenue, margin per user, daily cost and cost by model](docs/dashboard.png)
+
+*Sample data from the demo, not a real customer.*
+
+If FiscaLLM is useful to you, [a star](https://github.com/magna56/fiscallm) helps other developers find it.
+
 **Before launch:** the [pricing planner](https://fiscallm.com/pricing-planner) (free, no sign-up, runs in your browser) takes a model, tokens per action and your plans, and shows the margin on each plan, what a heavy user costs you, the lowest price for your target margin, a monthly AI limit per plan and the largest free tier you can afford.
 
 **After launch:** give free, trial and paid plans their own AI allowance (10 messages a day on free, 500 a month on Pro, $8 of AI a month on any paid plan). FiscaLLM knows each user's plan from RevenueCat or Stripe, counts their usage, and answers one call from your backend: allow or refuse, and how much is left. It also adds up what each user costs you in AI and sets it next to what they pay you, so you can see who is profitable and who is losing you money.
@@ -34,10 +50,6 @@ Other tools are turned on the same way, each on the app's Sources page (beta): [
 **Open source (MIT) and free.** Use the hosted service at [fiscallm.com](https://fiscallm.com) (free under fair use, best effort), or [run your own](SELF-HOSTING.md).
 
 [Pricing planner](https://fiscallm.com/pricing-planner) · [Live demo (no sign-up)](https://fiscallm.com/demo) · [LLM pricing and cost-per-user calculator](https://fiscallm.com/llm-pricing) · [Compare with alternatives](https://fiscallm.com/compare) · [Docs](https://fiscallm.com/docs) · [How it works](https://fiscallm.com/how-it-works) · [What it covers](https://fiscallm.com/coverage) · [Accuracy](ACCURACY.md) · [Roadmap](ROADMAP.md) ([board](https://github.com/users/magna56/projects/1)) · [Changelog](CHANGELOG.md) · [Self-hosting](SELF-HOSTING.md) · [Contributing](CONTRIBUTING.md)
-
-![FiscaLLM dashboard on sample data: AI cost, net revenue, margin per user, daily cost and cost by model](docs/dashboard.png)
-
-*Sample data from the demo, not a real customer.*
 
 ## Get started with a product in three steps
 

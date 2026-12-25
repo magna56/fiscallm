@@ -2,6 +2,11 @@
 
 All notable changes. Newest first. Dates are when the change went live on fiscallm.com.
 
+## 2026-12-25
+- **`npx fiscallm` 0.9.0**: prices Claude Opus 5.6 and Sonnet 5.6 (same list prices as 5.5), so their calls are no longer shown as unpriced; ends with a short "measured with fiscallm" line and a link to the repo.
+- **Homepage and README**: the first screen leads with the live demo and a Star on GitHub button, with things you can check (MIT, no paid plans, npm downloads, MCP registry listing) instead of claims. The README starts with a 30-second try.
+- **Sign-up source**: a first-party cookie remembers where a visitor first came from (campaign tags or referring site) and adds it to our own sign-up notice. See the privacy policy.
+
 ## 2026-12-21
 - **New guide**: [What should happen when a user hits their AI limit?](https://fiscallm.com/guides/ai-app-user-hits-limit) What the limit screen should show, upgrade or top-up pack, and the lowest pack price that keeps your margin.
 

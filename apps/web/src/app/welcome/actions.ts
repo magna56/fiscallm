@@ -3,6 +3,8 @@
 import { schema } from "@fiscallm/shared";
 import { count, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
+import { SOURCE_COOKIE } from "@/components/ad-conversion";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { requireUser } from "@/lib/auth";
@@ -31,7 +33,9 @@ async function save(formData: FormData, back: string) {
   if (!existing) {
     // A brand-new account: tell the founder, after the response is sent.
     const [{ total } = { total: 0 }] = await db.select({ total: count() }).from(schema.profiles);
-    after(() => notifyNewSignup({ email: user.email ?? null, ...values, total }));
+    const raw = (await cookies()).get(SOURCE_COOKIE)?.value;
+    const source = raw ? decodeURIComponent(raw).slice(0, 130) : null;
+    after(() => notifyNewSignup({ email: user.email ?? null, ...values, total, source }));
   }
 }
 

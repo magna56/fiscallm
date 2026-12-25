@@ -1,13 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DemoDashboard } from "@/components/demo-dashboard";
+import { ReplayDemo } from "@/components/replay-demo";
+import { findModel } from "@/lib/models";
+import { actionCost } from "@/lib/plan";
 import { SiteFooter, SiteHeader } from "@/components/site";
 
 export const metadata: Metadata = {
   title: "Live demo · FiscaLLM",
   alternates: { canonical: "/demo" },
-  description: "Click around a FiscaLLM dashboard on sample data. No sign-up needed.",
+  description: "Plan price vs what the store really paid you, and a dry run of what usage limits would have saved, on a sample AI app. No sign-up.",
 };
+
+const MODEL = findModel("claude-sonnet-5-5")!;
 
 export default function DemoPage() {
   return (
@@ -20,6 +25,10 @@ export default function DemoPage() {
             Start free →
           </Link>
         </div>
+      </div>
+      <ReplayDemo costPerAction={actionCost(MODEL.price)} modelName={MODEL.name} />
+      <div className="mx-auto w-full max-w-5xl px-4 sm:px-6">
+        <h2 className="text-xl font-semibold tracking-tight">3. The dashboard</h2>
       </div>
       <DemoDashboard />
       <SiteFooter />

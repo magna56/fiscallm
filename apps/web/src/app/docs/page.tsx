@@ -432,6 +432,12 @@ def verify(raw_body: bytes, header: str, secret: str) -> bool:
           backend whether to allow the next call and how much is left. You keep no quota table and no reset job. Full guide:{" "}
           <Link href="/guides/ai-usage-limits-by-plan">AI usage limits per subscription plan</Link>.
         </p>
+        <p id="dry-run">
+          <strong>Dry run before you turn a limit on.</strong> The Limits page replays the last 30 or 90 days of your users&apos; AI usage against
+          your saved limits, or against a limit you type in without saving it, and shows the AI cost it would have saved, who would have been
+          stopped and when, and the margin per plan before and after. It works from daily totals, so within a day usage is treated as evenly
+          spread, and each user is counted on their current plan. <Link href="/demo">Try it on sample data</Link>.
+        </p>
         <ol>
           <li>
             In the app, open <strong>Limits</strong> and add a limit: a plan, a period (a day, a month, or in total), and a number of AI calls, an

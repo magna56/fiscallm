@@ -9,6 +9,7 @@ import { Button, Card, Code, Input, Notice, PageHeader, usd } from "@/components
 import { requireApp } from "@/lib/auth";
 import { getDb, metricsDb } from "@/lib/db";
 import { deletePlanLimit, savePlanLimit } from "../../actions";
+import { DryRun } from "./dry-run";
 
 export default function LimitsPage(props: PageProps<"/dashboard/[appId]/limits">) {
   return (
@@ -27,7 +28,8 @@ const WHEN: Record<LimitHit["period"], string> = { day: "today", month: "this mo
 
 async function Limits({ params, searchParams }: PageProps<"/dashboard/[appId]/limits">) {
   const app = await requireApp((await params).appId);
-  const { error, done } = await searchParams;
+  const sp = await searchParams;
+  const { error, done } = sp;
   const rules = await getDb()
     .select()
     .from(schema.planLimits)
@@ -100,6 +102,8 @@ async function Limits({ params, searchParams }: PageProps<"/dashboard/[appId]/li
           </form>
         </div>
       </Card>
+
+      <DryRun appId={app.id} rules={rules} params={sp} />
 
       <Card title="Use it in your backend">
         <div className="flex flex-col gap-3 text-sm">

@@ -458,3 +458,37 @@ export async function jobLoss(
     })),
   };
 }
+
+export interface ReplayInputs {
+  users: { userId: string; state: string | null; productId: string | null; expiresAt: Date | null; netRevenueUsd: number }[];
+  days: { userId: string; day: string; costUsd: number; requests: number }[];
+}
+
+/**
+ * Per-user daily usage and net revenue over the range, for the dry-run replay
+ * of plan limits (see ../replay.ts). Same user resolution as users().
+ */
+export async function replayInputs(db: MetricsDb, appId: string, r: Range): Promise<ReplayInputs> {
+  // Sequential on purpose: Supabase's transaction pooler cannot pipeline.
+  const dayRows = await query(
+    db,
+    sql`WITH ${costCte(appId, r)}
+      SELECT uid, day, sum(cost_usd) AS cost, sum(requests) AS requests FROM cost GROUP BY uid, day`,
+  );
+  const userRows = await query(
+    db,
+    sql`WITH ${userStatsCte(appId, r)}
+      SELECT st.uid, st.state, st.product_id, st.revenue, s.expires_at
+      FROM stats st LEFT JOIN subscribers s ON s.app_id = ${appId}::uuid AND s.user_id = st.uid`,
+  );
+  return {
+    days: dayRows.map((x) => ({ userId: String(x.uid), day: day(x.day), costUsd: num(x.cost), requests: num(x.requests) })),
+    users: userRows.map((x) => ({
+      userId: String(x.uid),
+      state: (x.state as string | null) ?? null,
+      productId: (x.product_id as string | null) ?? null,
+      expiresAt: x.expires_at ? new Date(x.expires_at as string) : null,
+      netRevenueUsd: num(x.revenue),
+    })),
+  };
+}

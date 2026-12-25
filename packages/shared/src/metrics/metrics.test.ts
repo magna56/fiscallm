@@ -4,7 +4,7 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import * as schema from "../schema";
-import { breakdown, lastDays, type MetricsDb, overview, plans, trialCohorts, users } from "./index";
+import { breakdown, lastDays, type MetricsDb, overview, plans, replayInputs, trialCohorts, users } from "./index";
 
 // Hand-checked dataset. Range: 1–16 Oct 2026; "now" is 16 Oct noon UTC.
 //
@@ -218,5 +218,17 @@ describe("breakdown", () => {
 describe("lastDays", () => {
   it("ends tomorrow so today is included", () => {
     expect(lastDays(30, NOW)).toEqual({ from: "2026-09-17", to: "2026-10-17" });
+  });
+});
+
+describe("replayInputs", () => {
+  it("returns daily usage per canonical user and net revenue in range", async () => {
+    const r = await replayInputs(db, APP, RANGE);
+    const orig = r.days.filter((d) => d.userId === "orig-1").map((d) => [d.day, d.costUsd]).sort();
+    expect(orig).toEqual([["2026-10-05", 1], ["2026-10-07", 2], ["2026-10-09", 3]]);
+    const u = Object.fromEntries(r.users.map((x) => [x.userId, x]));
+    expect(u["orig-1"]).toMatchObject({ state: "paid", netRevenueUsd: 7 });
+    expect(u["paid-2"]).toMatchObject({ netRevenueUsd: 3.5 });
+    expect(u["free-4"]).toMatchObject({ state: null, netRevenueUsd: 0 });
   });
 });

@@ -16,7 +16,8 @@
     "./sources": "./src/sources.ts",
     "./plan-limits": "./src/plan-limits.ts",
     "./csv": "./src/csv.ts",
-    "./rc-oauth": "./src/rc-oauth.ts"
+    "./rc-oauth": "./src/rc-oauth.ts",
+    "./replay": "./src/replay.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

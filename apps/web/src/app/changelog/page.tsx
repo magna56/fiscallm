@@ -11,6 +11,8 @@ const ENTRIES: { date: string; items: string[] }[] = [
   {
     date: "2026-12-25",
     items: [
+      "Dry run of limits on the Limits page: replay the last 30 or 90 days of real usage against your limits, saved or just typed in, and see what they would have saved and who they would have stopped.",
+      "New demo: plan price against what the store actually paid you for five typical users, and sliders that replay limits on a sample mobile app.",
       "npx fiscallm 0.9.0: prices Claude Opus 5.6 and Sonnet 5.6, and ends with a short line linking the repo.",
       "Homepage and README lead with the live demo and a Star on GitHub button, with checkable facts (MIT, no paid plans, npm downloads, MCP registry) instead of claims.",
       "A first-party cookie remembers where a visitor first came from and adds it to our own sign-up notice; see the privacy policy.",

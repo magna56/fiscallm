@@ -19,6 +19,10 @@ updates:
       # Keep the Node typings on the Node version we run (24).
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # postgres (postgres.js) talks to Supabase's Supavisor pooler in production, which has
+      # hung on driver behaviour before; a major version needs a manual test against it.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: pip
     directory: /packages/sdk-python
     schedule:

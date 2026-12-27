@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@fiscallm/shared": "workspace:*",
-    "@vercel/functions": "^3.11.0",
+    "@vercel/functions": "^4.0.8",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.17",
     "zod": "^4.6.7"

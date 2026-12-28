@@ -10,6 +10,11 @@ export const metadata: Metadata = {
 
 const GUIDES = [
   {
+    href: "/guides/refund-credits-failed-ai-generation",
+    title: "Should an AI app charge credits for failed generations? A refund policy that protects margin",
+    body: "Hold, capture and refund credits by job outcome, what failed jobs cost when the provider still bills them, and how to track it.",
+  },
+  {
     href: "/guides/ai-app-user-hits-limit",
     title: "What should happen when a user hits their AI limit? Upgrade, top-up or wait",
     body: "What the limit screen should show, when to offer an upgrade or a top-up pack, and the lowest pack price that keeps your margin.",

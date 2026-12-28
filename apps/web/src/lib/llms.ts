@@ -7,6 +7,7 @@ import { breakEven, MESSAGE, messageCost, PLAN, perM, TEXT_MODELS, usd } from ".
 const BASE = "https://fiscallm.com";
 
 export const GUIDE_LINKS: [string, string, string][] = [
+  ["/guides/refund-credits-failed-ai-generation", "Should an AI app charge credits for failed generations? A refund policy that protects margin", "refund credits on failed AI jobs, hold and capture, cost of failed calls the provider still bills, store purchases vs credit balance, tracking refunded jobs"],
   ["/guides/ai-app-user-hits-limit", "What should happen when a user hits their AI limit? Upgrade, top-up or wait", "limit reached screen, reset date, upgrade vs top-up pack, top-up pack price from cost per action, cheaper model fallback"],
   ["/guides/stop-free-tier-abuse-ai-app", "How to stop people abusing your AI app's free tier with many accounts", "cost of fake free accounts, small one-time grant, email and phone verification, backend limits, free-tier spending ceiling"],
   ["/guides/lifetime-deal-ai-app", "Should an AI app sell a lifetime plan? What a one-time price must cover", "lifetime price from AI cost per action, years of use, store fee and target margin, heavy users, monthly limit"],

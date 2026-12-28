@@ -2,6 +2,9 @@
 
 All notable changes. Newest first. Dates are when the change went live on fiscallm.com.
 
+## 2026-12-28
+- **New guide**: [Should an AI app charge credits for failed generations?](https://fiscallm.com/guides/refund-credits-failed-ai-generation) Hold, capture and refund credits by job outcome, what failed jobs cost when the provider still bills them, and how to track them.
+
 ## 2026-12-25
 - **Dry run of limits** on the Limits page: replay the last 30 or 90 days of real usage against your limits, saved or just typed in, and see the AI cost saved, who would have been stopped and when, and margin per plan before and after. Free, like everything else.
 - **New demo** at [/demo](https://fiscallm.com/demo): plan price against what the store actually paid you for five typical users, and sliders that replay limits on a sample mobile app.

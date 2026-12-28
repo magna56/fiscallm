@@ -9,6 +9,12 @@ export const metadata: Metadata = {
 
 const ENTRIES: { date: string; items: string[] }[] = [
   {
+    date: "2026-12-28",
+    items: [
+      "New guide: should an AI app charge credits for failed generations? Hold, capture and refund credits by job outcome, what failed jobs cost when the provider still bills them, and how to track them.",
+    ],
+  },
+  {
     date: "2026-12-25",
     items: [
       "Dry run of limits on the Limits page: replay the last 30 or 90 days of real usage against your limits, saved or just typed in, and see what they would have saved and who they would have stopped.",

@@ -27,6 +27,7 @@ export const PAGES: [string, number][] = [
   ["/mcp", 0.8],
   ["/llm-pricing/api", 0.8],
   ["/stripe", 0.9],
+  ["/credits", 0.9],
   ["/coverage", 0.7],
   ["/compare", 0.7],
   ["/changelog", 0.4],

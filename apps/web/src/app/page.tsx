@@ -3,7 +3,6 @@ import { CodeSection, HowItWorks, PlanLimits, Problem, SectionHead } from "@/com
 import { DashboardPreview } from "@/components/dashboard-preview";
 import { CONTACT, SiteFooter, SiteHeader } from "@/components/site";
 import { npmMonthlyDownloads } from "@/lib/proof";
-import { calcModels } from "@/lib/models";
 
 const JSON_LD = {
   "@context": "https://schema.org",
@@ -33,9 +32,17 @@ const JSON_LD = {
       applicationCategory: "DeveloperApplication",
       operatingSystem: "Web",
       description:
-        "Per-user AI cost and margin for subscription apps: track LLM spend per user, join it to RevenueCat or Stripe revenue net of store cut and refunds, and cap or paywall heavy users before they lose you money. Free, MIT, self-hostable.",
+        "Know what each user costs you in AI against what they actually pay. Per-user AI cost and margin for subscription apps, with RevenueCat and Stripe revenue net of store cut and refunds, and per-plan limits enforced before each call. Free, MIT, self-hostable.",
       offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
       license: "https://opensource.org/licenses/MIT",
+      featureList: [
+        "Per-user AI cost tracking",
+        "RevenueCat and Stripe revenue join, net of store cut and refunds",
+        "Per-plan AI limits enforced with meter.check() before each call",
+        "Margin per user, plan and trial",
+        "Budget alerts by email, Slack and webhook",
+        "TypeScript and Python SDKs, MCP server",
+      ],
     },
   ],
 };
@@ -43,30 +50,30 @@ const JSON_LD = {
 const DECISIONS: [string, string][] = [
   [
     "Cap heavy users",
-    "Per-plan dollar limits with a check() before each call: paywall, downgrade the model, or let it through and log it — before a $40 user eats a $10 plan.",
+    "Mark a budget as Block, and meter.check(userId) tells your backend to refuse the user or use a cheaper model — before a $40 user eats a $10 plan.",
   ],
   [
     "Turn free users into subscribers",
-    "See which free users cost the most and engage the most, so the paywall lands on the users already getting the value — not on everyone at once.",
+    "The Limits page lists who has used up their plan today. They are the users most likely to pay for more, so the paywall lands where the value already is.",
   ],
   [
     "Price plans on real numbers",
-    "Set prices and free-tier limits from what users actually cost and actually paid, net of store cut and refunds — not from plan-price averages.",
+    "See which plan loses money once AI is paid for, and set its price and limit from what users actually cost and actually paid.",
   ],
 ];
 
 function CtaRow() {
   return (
-    <div className="mt-8 flex flex-wrap justify-center gap-3">
+    <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
       <Link
         href="/login"
-        className="rounded-full bg-foreground px-6 py-3 font-medium text-white shadow-lg shadow-black/10 transition hover:-translate-y-0.5"
+        className="rounded-full bg-foreground px-6 py-3.5 font-medium text-background shadow-lg shadow-black/10 transition hover:-translate-y-0.5 hover:shadow-xl"
       >
         Start free
       </Link>
       <Link
         href="/demo"
-        className="glass rounded-full border border-black/10 px-6 py-3 font-medium transition hover:-translate-y-0.5"
+        className="glass rounded-full px-6 py-3.5 font-medium transition hover:-translate-y-0.5"
       >
         See demo
       </Link>
@@ -74,28 +81,27 @@ function CtaRow() {
   );
 }
 
-export default async function Home() {
-  const models = calcModels().length;
+export default function Home() {
   return (
-    <div>
+    <div className="flex min-h-dvh flex-col">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }} />
       <SiteHeader />
-      <main className="overflow-x-clip">
-        <section className="relative mx-auto w-full max-w-4xl px-4 pb-4 pt-20 text-center sm:px-6 sm:pt-28">
-          <p className="glass mx-auto w-fit rounded-full border border-black/5 px-3 py-1 text-xs font-medium text-muted">
-            Free · MIT · self-hostable
+      <main className="flex-1">
+        <section className="mx-auto w-full max-w-6xl px-4 py-20 text-center sm:px-6 sm:py-28">
+          <p className="text-sm font-medium text-accent">
+            Free and open source, MIT · For apps and websites that call AI
           </p>
-          <h1 className="mx-auto mt-6 max-w-3xl text-5xl font-semibold leading-[1.05] tracking-tight sm:text-6xl">
-            Make sure every user pays for their AI.
+          <h1 className="mx-auto mt-5 max-w-4xl text-balance text-5xl font-semibold leading-[1.05] tracking-tight sm:text-7xl">
+            Make sure every user <span className="text-gradient">pays for their AI.</span>
           </h1>
-          <p className="mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-muted">
+          <p className="mx-auto mt-6 max-w-2xl text-pretty text-lg leading-relaxed text-muted">
             Your $10 plan has a $40 user. FiscaLLM joins each user&apos;s AI cost to what they actually paid
             (RevenueCat or Stripe, net of store cut and refunds) and lets you cap or paywall them before they
             lose you money. Free, MIT, self-hostable — rivals charge $29–49/mo for this.
           </p>
           <CtaRow />
         </section>
-        <section className="mx-auto w-full max-w-4xl px-4 pt-16 sm:px-6">
+        <section className="mx-auto w-full max-w-4xl px-4 sm:px-6">
           <div className="grid gap-3 text-center sm:grid-cols-3">
             <div className="rounded-2xl border border-black/5 bg-white p-5 shadow-sm">
               <p className="text-sm text-muted">Plan math says</p>
@@ -108,7 +114,7 @@ export default async function Home() {
             </div>
             <div className="rounded-2xl border border-black/5 bg-white p-5 shadow-sm">
               <p className="text-sm text-muted">Rivals charge</p>
-              <p className="mt-1 text-3xl font-semibold">$29–49/mo</p>
+              <p className="mt-1 text-3xl font-semibold">$29-$49/mo</p>
               <p className="mt-1 text-xs text-muted">FiscaLLM is free, MIT, self-hostable</p>
             </div>
           </div>
@@ -148,7 +154,7 @@ export default async function Home() {
         <section className="mx-auto w-full max-w-6xl px-4 pt-24 sm:px-6">
           <SectionHead
             eyebrow="Decisions"
-            title="Every number leads to a decision."
+            title="Turn the numbers into decisions"
             body="Per-user margin is only useful if it changes what you do next. These are the three it changes first."
           />
           <div className="mt-10 grid gap-4 sm:grid-cols-3">
@@ -161,7 +167,7 @@ export default async function Home() {
           </div>
         </section>
         <HowItWorks />
-        <CodeSection models={models} />
+        <CodeSection />
         <section className="mx-auto mb-32 mt-24 w-full max-w-4xl px-4 text-center sm:px-6">
           <CtaRow />
           <p className="mt-10 text-sm text-muted">

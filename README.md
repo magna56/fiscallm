@@ -77,6 +77,7 @@ No AI key handy? `FISCALLM_KEY=fsk_... node examples/send-sample-data.mjs` fills
 ## For AI agents
 
 - **MCP server** (remote, read-only): `https://fiscallm.com/api/mcp`. Current LLM prices, cost estimates, model comparison and subscription break-even with no key; your app's cost and margin per user, plan, model and feature with its key. `claude mcp add --transport http fiscallm https://fiscallm.com/api/mcp` · [details](https://fiscallm.com/mcp)
+  - Tools: `list_llm_prices`, `get_llm_price`, `estimate_llm_cost`, `compare_llm_costs`, `subscription_break_even` (no key); `get_margin_overview`, `list_users_by_margin`, `get_plan_margins`, `get_cost_breakdown`, `fiscallm_setup_guide` (app key).
 - **Free LLM pricing API** (no key): `GET https://fiscallm.com/api/v1/prices`, `/api/v1/prices/<model>`, `/api/v1/estimate?model=&input=&output=` · [details](https://fiscallm.com/llm-pricing/api)
 - **Price table as code**: `import { priceOf, estimateCost } from "fiscallm/prices"` (npm, no network call, no dependencies)
 - **Read API**: `GET /api/v1/metrics/overview`, `/users`, `/plans`, `/breakdown` with the app's key · [openapi.json](https://fiscallm.com/openapi.json)

@@ -12,19 +12,19 @@ export const metadata: Metadata = {
 const FAQ: [string, string][] = [
   [
     "Are top-up credit balances live?",
-    "Not yet. Top-up credit balances are in active development; allowances and enforcement are live today. Today you can set per-plan limits in dollars or requests and enforce them before each AI call. We would rather say that plainly than sell you a roadmap item as a feature.",
+    "Not yet. Top-up credit balances are in active development; allowances and enforcement are live today. Today you can set per-plan limits in dollars or requests and enforce them before each AI call. We would rather say that plainly than sell a balance system that does not exist yet.",
   ],
   [
     "How is an allowance different from a rate limit?",
-    "A rate limit counts requests per minute. An allowance counts what a user actually costs you over their billing period, in dollars or credits, against what their plan pays. A user can stay under every rate limit and still cost you $40 on a $10 plan; the allowance is what catches that.",
+    "A rate limit counts requests per minute. An allowance counts what a user actually costs you over their billing period, in dollars or credits, against what their plan pays. A user can stay under every rate limit and still cost four times their subscription.",
   ],
   [
     "What happens when a user hits their limit?",
-    "Your app decides. meter.check() returns allow or deny with a reason and how much is left, so you can show a paywall, offer an upgrade, downgrade to a cheaper model, or let it through and log it. Enforcement is a check before the call, not a surprise on the invoice.",
+    "Your app decides. meter.check() returns { allow, limits } — whether the call may proceed and how much of each limit is left — so you can show a paywall, offer an upgrade, downgrade to a cheaper model, or let it through and log it. Enforcement is a decision point in your code, not a hard block imposed on you.",
   ],
   [
     "Does it know what each user actually paid?",
-    "Yes. FiscaLLM joins per-user AI cost to actual subscription revenue from RevenueCat and Stripe webhooks, net of store cut, fees, trials and refunds, so an allowance can be set against real revenue rather than plan price. Both integrations are included free.",
+    "Yes. FiscaLLM joins per-user AI cost to actual subscription revenue from RevenueCat and Stripe webhooks, net of store cut, fees, trials and refunds, so an allowance can be set against real revenue rather than plan price.",
   ],
 ];
 
@@ -59,94 +59,36 @@ export default function CreditsPage() {
             dollars of AI cost or in requests, per billing period.
           </li>
           <li>
-            <strong>Check before each AI call.</strong> One <code>meter.check()</code> call returns allow or
-            deny with a reason and how much allowance is left.
+            <strong>Check before each AI call.</strong> One <code>meter.check()</code> call returns
+            <code> allow</code> plus each limit&apos;s used, remaining and reset time, so the decision and
+            the paywall copy come from the same call.
           </li>
           <li>
-            <strong>Act on the answer.</strong> Show a paywall, offer an upgrade, or downgrade to a cheaper
-            model instead of silently absorbing the cost.
-          </li>
-          <li>
-            <strong>Backstops included.</strong> A budget Block stops runaway spend at the account level, and
-            loop alerts flag users or agents stuck burning tokens in a cycle.
+            <strong>Act at the limit.</strong> Paywall, upsell, downgrade the model, or let the call through
+            and log it — your app chooses, per plan.
           </li>
         </ol>
-        <pre>{`const decision = await meter.check({
-  userId: user.id,
-  feature: "chat",
-});
+        <pre>{`const { allow, limits } = await meter.check(userId);
+if (!allow) return paywall();
 
-if (!decision.allowed) {
-  // decision.reason: "allowance_exhausted"
-  // decision.remaining: 0
-  return showPaywall(decision);
-}
+// → { allow: true, plan: "free",
+//     limits: [{ period: "day", limit: 10,
+//                used: 7, remaining: 3,
+//                resetsAt: "…T00:00:00Z" }] }
 
 // allowed: make the AI call, cost is metered per user
 const reply = await callModel(messages);`}</pre>
         <p>
-          Because cost is joined to actual RevenueCat and Stripe webhook revenue, you can see margin per
-          user, per plan and per trial cohort, and set allowances from your real cost distribution instead of
-          a guess. See <Link href="/guides/ai-usage-limits-by-plan">AI usage limits by plan</Link> and{" "}
-          <Link href="/guides/credits-vs-subscription-ai-app">credits vs subscription</Link> for the
-          reasoning.
+          Every metered call is priced from the model&apos;s real token rates and attributed to the user who
+          made it, so the allowance is enforced against dollars you actually spent, not request counts that
+          hide a 100x cost spread between models.
         </p>
 
-        <h2 id="roadmap">Honest roadmap note</h2>
+        <h2 id="roadmap">Where credits are going</h2>
         <p>
-          Top-up credit balances are in active development; allowances and enforcement are live today. If you
-          need purchased credit packs with a balance ledger right now, that part is not shipped yet, and we
-          will not pretend otherwise. What is live: per-plan allowances, pre-call enforcement, paywall and
-          downgrade decisions, budget Block backstop, and loop alerts.
-        </p>
-
-        <h2 id="compare">How it compares</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>Tool</th>
-              <th>Price</th>
-              <th>Open source</th>
-              <th>Revenue included</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td className="font-medium">FiscaLLM</td>
-              <td>Free</td>
-              <td>Yes, MIT, self-hostable</td>
-              <td>RevenueCat and Stripe included</td>
-            </tr>
-            <tr>
-              <td className="font-medium">
-                <Link href="/compare/fiscallm-vs-orlune">Orlune</Link>
-              </td>
-              <td>$49 a month for revenue sync</td>
-              <td>No</td>
-              <td>RevenueCat sync on paid plans; Stripe coming soon</td>
-            </tr>
-            <tr>
-              <td className="font-medium">
-                <Link href="/compare/fiscallm-vs-marginfuse">MarginFuse</Link>
-              </td>
-              <td>From $29 a month</td>
-              <td>No</td>
-              <td>Stripe and RevenueCat join</td>
-            </tr>
-          </tbody>
-        </table>
-        <p>
-          Full comparison, checked against each vendor:{" "}
-          <Link href="/compare">AI cost per user tools compared</Link>.
-        </p>
-
-        <h2 id="start">Start with your own numbers</h2>
-        <p>
-          Run the <Link href="/pricing-planner">pricing planner</Link> to find your break-even allowance per
-          plan, open the <Link href="/demo">live demo</Link> (sample data, no sign-up) to see per-user
-          margin and enforcement, or <Link href="/login">start free</Link>. If FiscaLLM saves you from one
-          $40 user on a $10 plan, a star on <a href="https://github.com/magna56/fiscallm">GitHub</a> helps
-          other indie developers find it.
+          Top-up credit balances — buy more AI when the allowance runs out, instead of hitting a hard
+          paywall — are in active development. If that is the piece you need, allowances today are the same
+          enforcement point a balance will spend from, so nothing you integrate now gets thrown away.
         </p>
 
         <h2 id="faq">Questions</h2>
@@ -156,6 +98,11 @@ const reply = await callModel(messages);`}</pre>
             <p>{a}</p>
           </div>
         ))}
+
+        <p>
+          <Link href="/login">Start free</Link> · <Link href="/demo">See the demo</Link> ·
+          <Link href="/docs"> Read the docs</Link>
+        </p>
       </Prose>
       <SiteFooter />
     </div>

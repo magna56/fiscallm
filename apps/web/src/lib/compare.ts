@@ -1,7 +1,7 @@
 // Public facts about tools people compare FiscaLLM with, as checked on
 // CHECKED. Keep it factual and dated; fix anything a vendor reports as wrong.
 
-export const CHECKED = "2026-11-02";
+export const CHECKED = "2026-12-29";
 
 export interface Competitor {
   slug: string;
@@ -70,6 +70,34 @@ export const COMPETITORS: Competitor[] = [
     stripe: "Read-only key; company-level margin from balance transactions, net of refunds, disputes and tax",
     strengths: ["Net revenue from Stripe balance transactions", "Budgets, spend-anomaly and margin-floor alerts", "Cost by provider, model and project"],
     pickThemIf: "you want company-level gross margin across AI providers from Stripe, rather than margin per end user.",
+  },
+  {
+    slug: "orlune",
+    name: "Orlune",
+    url: "https://orlune.ai",
+    kind: "Hosted AI allowances and credits for RevenueCat apps: per-plan balances, top-ups and pre-call blocking",
+    pricing: "Starter free (10,000 requests, manual plans, no revenue sync), Growth $49 a month (100,000 requests, revenue sync for 1 app), Accelerator $199 a month",
+    hosting: "Hosted",
+    openSource: "No",
+    revenue: "RevenueCat sync on paid plans; Stripe listed as coming soon",
+    stripe: "Coming soon, per its FAQ",
+    strengths: ["Credit balances with promo credits and purchased top-ups", "Per-plan AI allowances in dollars or credits", "Pre-call blocking through its SDK"],
+    pickThemIf: "you want a hosted credit-balance ledger with top-ups today and are happy to pay $49 a month for revenue sync. FiscaLLM is free, MIT and self-hostable, with RevenueCat and Stripe revenue included.",
+    checked: "2026-12-29",
+  },
+  {
+    slug: "marginfuse",
+    name: "MarginFuse",
+    url: "https://marginfuse.com",
+    kind: "Hosted per-user AI margin with Stripe and RevenueCat revenue join and dry-run protection",
+    pricing: "From $29 a month; dry-run protection on paid plans",
+    hosting: "Hosted",
+    openSource: "No",
+    revenue: "Stripe and RevenueCat join",
+    stripe: "Connected for per-user margin",
+    strengths: ["Stripe plus RevenueCat revenue join", "Dry-run protection before enforcing limits"],
+    pickThemIf: "you want hosted dry-run protection and will pay for it. FiscaLLM enforces live limits free, is MIT and self-hostable.",
+    checked: "2026-12-29",
   },
   {
     slug: "langfuse",

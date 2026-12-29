@@ -22,6 +22,9 @@ const JSON_LD = {
         "https://pypi.org/project/fiscallm/",
         "https://www.producthunt.com/products/fiscallm",
         "https://www.linkedin.com/in/mayur-agnani/",
+        "https://x.com/fiscallmHQ",
+        "https://dev.to/fiscallm",
+        "https://news.ycombinator.com/user?id=fiscallm",
       ],
     },
     {
@@ -73,6 +76,7 @@ export default function Home() {
             Pricing a new app? <a href="#planner" className="underline">Plan prices and free-tier limits first</a>, no sign-up.
           </p>
           <Proof />
+        <section className="mx-auto w-full max-w-4xl px-4 pt-16 sm:px-6"><div className="grid gap-3 text-center sm:grid-cols-3"><div className="rounded-2xl border border-black/5 bg-white p-5 shadow-sm"><p className="text-sm text-muted">Plan math says</p><p className="mt-1 text-3xl font-semibold text-emerald-600">+$6 / user</p></div><div className="rounded-2xl border border-black/5 bg-white p-5 shadow-sm"><p className="text-sm text-muted">Webhook truth says</p><p className="mt-1 text-3xl font-semibold text-red-600">-$4 / user</p><p className="mt-1 text-xs text-muted">after store cut, fees, trials, refunds</p></div><div className="rounded-2xl border border-black/5 bg-white p-5 shadow-sm"><p className="text-sm text-muted">Rivals charge</p><p className="mt-1 text-3xl font-semibold">$29-$49/mo</p><p className="mt-1 text-xs text-muted">FiscaLLM is free, MIT, self-hostable</p></div></div></section>
         </section>
 
         <section id="planner" className="mx-auto w-full max-w-4xl scroll-mt-20 px-4 pt-20 sm:px-6">
@@ -107,6 +111,7 @@ export default function Home() {
         <Actions />
         <CodeSection />
 
+        <section className="mx-auto w-full max-w-4xl px-4 pt-24 text-center sm:px-6"><SectionHead eyebrow="Credits, limits, enforcement" title="Give every plan an AI allowance. Enforce it before the call." body="Free, trial and paid plans get their own allowance from RevenueCat or Stripe. One check() before each AI call answers allow or paywall, with how much is left. Live enforcement, free - not a $49/mo add-on." /><div className="mt-6 flex flex-wrap justify-center gap-3"><Link href="/demo" className="rounded-full bg-foreground px-6 py-3 font-medium text-white shadow-lg shadow-black/10 transition hover:-translate-y-0.5">See it on the live demo</Link><Link href="/compare" className="glass rounded-full border border-black/10 px-6 py-3 font-medium transition hover:-translate-y-0.5">Compare with alternatives</Link></div></section>
         <section className="mx-auto mb-32 mt-24 w-full max-w-4xl px-4 sm:px-6">
           <div className="rounded-2xl border border-black/5 bg-white p-6 text-center shadow-sm">
             <p className="text-sm text-muted">Also free: for engineering teams</p>

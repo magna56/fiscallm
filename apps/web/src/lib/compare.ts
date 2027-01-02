@@ -27,7 +27,7 @@ export const FISCALLM = {
   pricing: "Free. Hosted with fair use (1,000,000 events per app per month), or self-hosted with no limit",
   hosting: "Hosted or self-hosted",
   openSource: "Yes, MIT (server, dashboard and SDKs)",
-  revenue: "Real revenue from RevenueCat (one-click connect and import), Stripe (webhook and 12-month import), CSV upload, or a revenue API",
+  revenue: "Real revenue from RevenueCat (one-click connect and import), Stripe (webhook and 12-month import), CSV upload, or a revenue API — or no billing at all: set plans yourself (meter.setPlan) and meter self-hosted or wrapped models per user",
   stripe: "Per end user: payments, trials, cancellations, refunds and lost disputes from a webhook, 12 months of history, Stripe's exact fee and any currency with a read-only key",
 };
 
@@ -82,7 +82,7 @@ export const COMPETITORS: Competitor[] = [
     revenue: "RevenueCat sync on paid plans; Stripe listed as coming soon",
     stripe: "Coming soon, per its FAQ",
     strengths: ["Credit balances with promo credits and purchased top-ups", "Per-plan AI allowances in dollars or credits", "Pre-call blocking through its SDK"],
-    pickThemIf: "you want a hosted-only credit ledger with promo credits and are happy to pay $49 a month for revenue sync. FiscaLLM also ships token caps with buyable credit top-ups for overflow, free, MIT and self-hostable, with RevenueCat and Stripe revenue included.",
+    pickThemIf: "you want a hosted-only credit ledger with promo credits and are happy to pay $49 a month for revenue sync. FiscaLLM also ships token caps with buyable credit top-ups for overflow, free, MIT and self-hostable, with RevenueCat and Stripe revenue included — and it meters models Orlune does not aim at: self-hosted Qwen on vLLM/Ollama priced from your GPU cost, and Claude/Codex SaaS wrappers with manual plans and credits sold through your own checkout, no RevenueCat needed.",
     checked: "2026-12-29",
   },
   {
@@ -110,7 +110,7 @@ export const COMPETITORS: Competitor[] = [
     revenue: "Tracks cost per user ID, but does not import subscription revenue to compute margin",
     stripe: "No",
     strengths: ["Full traces of prompts and responses for debugging", "Evals and prompt management", "Large community"],
-    pickThemIf: "you need tracing, evals and prompt debugging. Many teams use it alongside FiscaLLM, which adds revenue and margin.",
+    pickThemIf: "you need tracing, evals and prompt debugging. Many teams use it alongside FiscaLLM, which adds what tracing does not: per-plan token caps enforced before the call, buyable credits past the cap, manual plans, custom prices for self-hosted models, and revenue and margin per user.",
     together: {
       text: "If your traces reach Langfuse through OpenTelemetry, add FiscaLLM as a second OTLP exporter. The same spans then give you cost per user next to revenue, with no second SDK.",
       href: "/integrations/opentelemetry",

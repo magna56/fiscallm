@@ -65,7 +65,7 @@ await meter.flush();
 
 ## Limits by plan
 
-Give each plan its own AI allowance on the app's Limits page (for example `free`: 10 AI calls a day; `pro_monthly`: 500 a month; `paid`: $8 of AI a month). FiscaLLM knows each user's plan from RevenueCat or Stripe. Ask before each AI call:
+Give each plan its own AI allowance on the app's Limits page (for example `free`: 10 AI calls a day; `pro_monthly`: 1,000,000 tokens a day; `paid`: $8 of AI a month). FiscaLLM knows each user's plan from RevenueCat or Stripe. Ask before each AI call:
 
 ```ts
 const { allow, plan, limits } = await meter.check(userId);
@@ -76,7 +76,35 @@ meter.trackOpenAI(res, { userId });
 return { reply, remaining: limits?.[0]?.remaining }; // "3 left today"
 ```
 
-Each entry of `limits` has `period` (`"day"`, `"month"` or `"total"`), `unit` (`"requests"` or `"usd"`), `limit`, `used`, `remaining` and `resetsAt`. Your own plan names: `meter.check(userId, { plan: "team" })`. The answer is cached for 5 seconds, and each tracked call is counted against it at once. [Docs](https://fiscallm.com/docs#plan-limits)
+Each entry of `limits` has `period` (`"day"`, `"month"` or `"total"`), `unit` (`"requests"`, `"tokens"` or `"usd"`), `limit`, `used`, `remaining` and `resetsAt` — so a 1M tokens/day cap shows up as `{ period: "day", unit: "tokens", limit: 1000000, used: 812340, remaining: 187660, resetsAt: "…" }`. Your own plan names: `meter.check(userId, { plan: "team" })`. The answer is cached for 5 seconds, and each tracked call is counted against it at once. [Docs](https://fiscallm.com/docs#plan-limits)
+
+## Credits
+
+Credits let a user keep going past their plan limit: the limit is used first, and credits are spent only on the overflow, at 1 credit = 1,000 tokens by default. Sell top-ups, or give credits away as a promo:
+
+```ts
+// After a top-up purchase (or a promo): grant once, even if the webhook
+// is redelivered — retries with the same idempotencyKey are ignored.
+const status = await meter.grantCredits(userId, {
+  credits: 500, // 500,000 overflow tokens
+  bucket: "purchased", // or "promo" for credits you give away
+  idempotencyKey: invoice.id,
+});
+
+// Show the balance in your app:
+const balance = await meter.balance(userId);
+if (balance?.enabled) show(`${balance.balance} credits left`);
+```
+
+Both answer with the credit status (`enabled`, `balance`, `tokensPerCredit`, `coveringOverflow`, and `buckets: { promo, purchased }`), and with `null` when FiscaLLM cannot be reached — retry a grant with the same `idempotencyKey` and it cannot grant twice. `balance` answers `enabled: false` when credits are not enabled for the app.
+
+`check()` carries the same status as `credits` (`null` when credits are not enabled), so one call tells you everything before an AI call:
+
+```ts
+const { allow, limits, credits } = await meter.check(userId);
+if (!allow) return respond(402, { paywall: true, topUp: true });
+if (credits?.coveringOverflow) show(`Using credits: ${credits.balance} left`);
+```
 
 ## Prices without a network call
 

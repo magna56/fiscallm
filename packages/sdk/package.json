@@ -53,5 +53,10 @@
   "devDependencies": {
     "typescript": "^5",
     "vitest": "^5.1.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/magna56/fiscallm.git",
+    "directory": "packages/sdk"
   }
 }

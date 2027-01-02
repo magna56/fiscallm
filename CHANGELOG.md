@@ -2,6 +2,10 @@
 
 All notable changes. Newest first. Dates are when the change went live on fiscallm.com.
 
+## Unreleased
+- **New guide**: [How to limit AI tokens per user per day (and sell credits past the cap)](https://fiscallm.com/guides/limit-ai-tokens-per-user-per-day) Cap each plan at 1M tokens a day, check before each call, and sell credit top-ups via RevenueCat, Stripe or API.
+- **Token limits and buyable credits**: cap a plan in tokens (for example 1,000,000 tokens a day per user) and sell credits — 1 credit = 1,000 tokens by default, configurable — that cover overflow past the cap, so users buy more instead of hitting a hard paywall. Grant via a mapped RevenueCat `NON_RENEWING_PURCHASE`, a Stripe one-time payment, `trackRevenue` with `oneTime`, or `POST /v1/credits/grant`; overflow tokens debit the balance at ingest and `meter.check()` returns `credits` (`enabled`, `balance`, `tokensPerCredit`, `coveringOverflow`). Credits cover overflow only, and a budget marked Block still wins. Free, MIT, self-hostable. [Details](https://fiscallm.com/credits)
+
 ## 2026-12-28
 - **New guide**: [Should an AI app charge credits for failed generations?](https://fiscallm.com/guides/refund-credits-failed-ai-generation) Hold, capture and refund credits by job outcome, what failed jobs cost when the provider still bills them, and how to track them.
 

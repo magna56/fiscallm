@@ -1,6 +1,7 @@
 // Limits by plan: how much AI a free, trial or paying user may use in a day,
-// a month or in total, and how much of it is left. The plan comes from the
-// subscriber record (RevenueCat or Stripe) unless the caller names one.
+// a month or in total, and how much of it is left. The plan comes from a
+// manual assignment (POST /v1/users/plan) when one is unexpired, else the
+// subscriber record (RevenueCat or Stripe), unless the caller names one.
 
 import { eq, sql } from "drizzle-orm";
 import { type Allowance, checkAllowance } from "./alerts";
@@ -33,7 +34,7 @@ export interface LimitStatus {
 }
 
 export interface PlanAllowance extends Allowance {
-  /** "free", "trial" or "paid" from the subscriber record, or the plan the caller named. */
+  /** The caller's plan, else an unexpired manual plan, else "free"/"trial"/"paid" from the subscriber record. */
   plan: string;
   /** The user's product in RevenueCat or Stripe, if they have one. */
   productId: string | null;
@@ -89,6 +90,59 @@ interface Who {
   product_id: string | null;
   expires_at: string | Date | null;
   aliases: string[] | null;
+  manual_plan: string | null;
+  manual_expires_at: string | Date | null;
+}
+
+/**
+ * The user behind an id: canonical id + aliases, their subscriber record,
+ * and their manual plan. The manual plan is looked up under the canonical
+ * id, the id as sent, and every alias (canonical first), so a plan set
+ * before an alias merge still applies.
+ */
+async function whoFor(db: MetricsDb, appId: string, userId: string, now: Date): Promise<Who | undefined> {
+  const [who] = await rows<Who>(
+    db,
+    sql`WITH c AS (
+          SELECT coalesce((SELECT canonical_user_id FROM user_aliases WHERE app_id = ${appId}::uuid AND alias = ${userId}), ${userId}) AS id
+        )
+        SELECT c.id AS canonical, s.state, s.product_id, s.expires_at,
+               (SELECT array_agg(alias) FROM user_aliases WHERE app_id = ${appId}::uuid AND canonical_user_id = c.id) AS aliases,
+               m.plan AS manual_plan, m.expires_at AS manual_expires_at
+        FROM c
+        LEFT JOIN subscribers s ON s.app_id = ${appId}::uuid AND s.user_id = c.id
+        LEFT JOIN LATERAL (
+          SELECT plan, expires_at FROM manual_plans
+          WHERE app_id = ${appId}::uuid
+            AND (user_id = c.id OR user_id = ${userId}
+                 OR user_id IN (SELECT alias FROM user_aliases WHERE app_id = ${appId}::uuid AND canonical_user_id = c.id))
+          ORDER BY (expires_at IS NULL OR expires_at > ${now.toISOString()}::timestamptz) DESC, (user_id = c.id) DESC, updated_at DESC
+          LIMIT 1
+        ) m ON true`,
+  );
+  return who;
+}
+
+/** The unexpired manual plan, or null. No renewal grace: expiry is expiry. */
+export function manualPlan(who: Pick<Who, "manual_plan" | "manual_expires_at"> | undefined, now = new Date()): string | null {
+  if (!who?.manual_plan) return null;
+  if (who.manual_expires_at && new Date(who.manual_expires_at).getTime() <= now.getTime()) return null;
+  return who.manual_plan;
+}
+
+/**
+ * Plan candidates for a user, most specific first: an unexpired manual plan
+ * ahead of the subscriber-derived candidates, so its limits win and the
+ * subscriber's still apply when the manual plan has no limits of its own.
+ */
+function candidatesFor(who: Who | undefined, now: Date): { state: PlanState; productId: string | null; manual: string | null; candidates: string[] } {
+  const state = planState(who?.state ? { state: who.state, expiresAt: who.expires_at ? new Date(who.expires_at) : null } : undefined, now);
+  const productId = state === "free" ? null : (who?.product_id ?? null);
+  const manual = manualPlan(who, now);
+  const candidates = [...(manual ? [manual] : []), ...planCandidates(state, productId)].filter(
+    (name, i, all) => all.indexOf(name) === i,
+  );
+  return { state, productId, manual, candidates };
 }
 
 /**
@@ -99,21 +153,13 @@ interface Who {
 export async function checkPlanAllowance(db: MetricsDb, appId: string, userId: string, plan?: string, now = new Date()): Promise<PlanAllowance> {
   // Sequential on purpose: Supabase's transaction pooler cannot pipeline.
   const rules = await db.select().from(schema.planLimits).where(eq(schema.planLimits.appId, appId));
-  const [who] = await rows<Who>(
-    db,
-    sql`WITH c AS (
-          SELECT coalesce((SELECT canonical_user_id FROM user_aliases WHERE app_id = ${appId}::uuid AND alias = ${userId}), ${userId}) AS id
-        )
-        SELECT c.id AS canonical, s.state, s.product_id, s.expires_at,
-               (SELECT array_agg(alias) FROM user_aliases WHERE app_id = ${appId}::uuid AND canonical_user_id = c.id) AS aliases
-        FROM c LEFT JOIN subscribers s ON s.app_id = ${appId}::uuid AND s.user_id = c.id`,
-  );
+  const who = await whoFor(db, appId, userId, now);
   // Usage is stored under the ID each event was sent with.
   const ids = [...new Set([userId, who?.canonical ?? userId, ...(who?.aliases ?? [])])];
-  const state = planState(who?.state ? { state: who.state, expiresAt: who.expires_at ? new Date(who.expires_at) : null } : undefined, now);
-  const productId = state === "free" ? null : (who?.product_id ?? null);
+  const { state, productId, manual, candidates: derived } = candidatesFor(who, now);
 
-  const candidates = plan ? [plan] : planCandidates(state, productId);
+  // A caller-named plan still wins over the manual assignment.
+  const candidates = plan ? [plan] : derived;
   const limitsFrom = candidates.find((name) => rules.some((r) => r.plan === name)) ?? null;
   const applied = rules.filter((r) => r.plan === limitsFrom);
 
@@ -121,7 +167,7 @@ export async function checkPlanAllowance(db: MetricsDb, appId: string, userId: s
   const status = await creditStatus(db, appId, who?.canonical ?? userId, ids);
   const out: PlanAllowance = {
     ...budget,
-    plan: plan ?? state,
+    plan: plan ?? manual ?? state,
     productId,
     limitsFrom,
     limits: [],
@@ -262,19 +308,12 @@ export interface TokenCap {
 export async function tokenCapsFor(db: MetricsDb, appId: string, userId: string, now = new Date()): Promise<TokenCap[]> {
   const rules = await db.select().from(schema.planLimits).where(eq(schema.planLimits.appId, appId));
   if (!rules.some((r) => r.maxTokens !== null)) return [];
-  const [who] = await rows<Who>(
-    db,
-    sql`WITH c AS (
-          SELECT coalesce((SELECT canonical_user_id FROM user_aliases WHERE app_id = ${appId}::uuid AND alias = ${userId}), ${userId}) AS id
-        )
-        SELECT c.id AS canonical, s.state, s.product_id, s.expires_at,
-               (SELECT array_agg(alias) FROM user_aliases WHERE app_id = ${appId}::uuid AND canonical_user_id = c.id) AS aliases
-        FROM c LEFT JOIN subscribers s ON s.app_id = ${appId}::uuid AND s.user_id = c.id`,
-  );
+  const who = await whoFor(db, appId, userId, now);
   const ids = [...new Set([userId, who?.canonical ?? userId, ...(who?.aliases ?? [])])];
-  const state = planState(who?.state ? { state: who.state, expiresAt: who.expires_at ? new Date(who.expires_at) : null } : undefined, now);
-  const productId = state === "free" ? null : (who?.product_id ?? null);
-  const limitsFrom = planCandidates(state, productId).find((name) => rules.some((r) => r.plan === name)) ?? null;
+  // Same candidates as checkPlanAllowance (manual plan first), so credits
+  // debit overflow past the cap check() actually enforces.
+  const { candidates } = candidatesFor(who, now);
+  const limitsFrom = candidates.find((name) => rules.some((r) => r.plan === name)) ?? null;
   const applied = rules.filter((r) => r.plan === limitsFrom && r.maxTokens !== null);
   if (applied.length === 0) return [];
   const today = now.toISOString().slice(0, 10);

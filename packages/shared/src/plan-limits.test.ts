@@ -83,6 +83,33 @@ describe("checkPlanAllowance", () => {
   });
 });
 
+describe("manual plans", () => {
+  it("an unexpired manual plan takes precedence over the subscriber record", async () => {
+    await limit("free", "day", 10);
+    await limit("team", "day", 100);
+    // free-heavy used 20 + 15 via the anon-1 alias today: over free, under team.
+    expect(await checkPlanAllowance(db, appId, "free-heavy", undefined, NOW)).toMatchObject({ allow: false, plan: "free", limitsFrom: "free" });
+    await db.insert(schema.manualPlans).values({ appId, userId: "free-heavy", plan: "team", expiresAt: new Date("2026-11-01T00:00:00Z") });
+    const a = await checkPlanAllowance(db, appId, "anon-1", undefined, NOW);
+    expect(a).toMatchObject({ allow: true, plan: "team", limitsFrom: "team" });
+    expect(a.limits).toEqual([{ period: "day", unit: "requests", limit: 100, used: 35, remaining: 65, resetsAt: "2026-10-18T00:00:00.000Z" }]);
+  });
+
+  it("an expired manual plan is ignored", async () => {
+    await limit("free", "day", 10);
+    await limit("team", "day", 100);
+    await db.insert(schema.manualPlans).values({ appId, userId: "free-heavy", plan: "team", expiresAt: new Date("2026-10-17T11:59:59Z") });
+    expect(await checkPlanAllowance(db, appId, "free-heavy", undefined, NOW)).toMatchObject({ allow: false, plan: "free", limitsFrom: "free" });
+  });
+
+  it("falls back to the subscriber's limits when the manual plan has none", async () => {
+    await limit("pro_monthly", "day", 30);
+    await db.insert(schema.manualPlans).values({ appId, userId: "pro", plan: "team" });
+    // pro used 40 today: refused by the product limit, plan still named team.
+    expect(await checkPlanAllowance(db, appId, "pro", undefined, NOW)).toMatchObject({ allow: false, plan: "team", productId: "pro_monthly", limitsFrom: "pro_monthly" });
+  });
+});
+
 describe("usersAtLimit", () => {
   it("lists who is at a limit, with aliases counted as one user", async () => {
     await limit("free", "day", 20);

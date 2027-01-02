@@ -132,6 +132,27 @@ export const modelPrices = pgTable(
   (t) => [primaryKey({ columns: [t.provider, t.model, t.effectiveFrom] })],
 ).enableRLS();
 
+// Custom per-model pricing set through the API (POST /v1/model-prices), for
+// self-hosted or otherwise unlisted models. Wins over the price table at
+// ingest: an exact provider+model row first, then a row for the model under
+// any provider. Provider defaults to "self-hosted", matching provider-less
+// events.
+export const modelPriceOverrides = pgTable(
+  "model_price_overrides",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    appId: uuid("app_id")
+      .notNull()
+      .references(() => apps.id, { onDelete: "cascade" }),
+    provider: text("provider").notNull().default("self-hosted"),
+    model: text("model").notNull(),
+    inputPerMtok: usd("input_per_mtok").notNull(),
+    outputPerMtok: usd("output_per_mtok").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("model_price_overrides_app_provider_model").on(t.appId, t.provider, t.model)],
+).enableRLS();
+
 // A customer's negotiated pricing. model '*' covers every model of the
 // provider; a row for the exact model wins over it.
 export const appPriceOverrides = pgTable(
@@ -219,6 +240,25 @@ export const subscribers = pgTable(
     convertedAt: ts("converted_at"),
     expiresAt: ts("expires_at"),
     netRevenueUsd: usd("net_revenue_usd").notNull().default("0"),
+  },
+  (t) => [primaryKey({ columns: [t.appId, t.userId] })],
+).enableRLS();
+
+// A plan assigned through the API (POST /v1/users/plan) for apps that keep
+// subscriptions outside RevenueCat/Stripe. An unexpired row takes precedence
+// over the subscriber record when plan limits are resolved. Keyed by the
+// canonical user id (aliases resolved before write).
+export const manualPlans = pgTable(
+  "manual_plans",
+  {
+    appId: uuid("app_id")
+      .notNull()
+      .references(() => apps.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull(),
+    plan: text("plan").notNull(),
+    // Null = no expiry. Past = ignored (the subscriber record applies again).
+    expiresAt: ts("expires_at"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.appId, t.userId] })],
 ).enableRLS();

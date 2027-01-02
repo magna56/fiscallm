@@ -33,6 +33,7 @@ export const PAGES: [string, number][] = [
   ["/changelog", 0.4],
   ["/roadmap", 0.5],
   ["/guides", 0.7],
+  ["/guides/limit-ai-tokens-per-user-per-day", 0.9],
   ["/guides/refund-credits-failed-ai-generation", 0.8],
   ["/guides/ai-app-user-hits-limit", 0.8],
   ["/guides/stop-free-tier-abuse-ai-app", 0.8],

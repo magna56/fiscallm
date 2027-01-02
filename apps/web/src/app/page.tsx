@@ -39,6 +39,7 @@ const JSON_LD = {
         "Per-user AI cost tracking",
         "RevenueCat and Stripe revenue join, net of store cut and refunds",
         "Per-plan AI limits enforced with meter.check() before each call",
+        "Buyable token credits that cover overflow past the plan cap",
         "Margin per user, plan and trial",
         "Budget alerts by email, Slack and webhook",
         "TypeScript and Python SDKs, MCP server",
@@ -147,6 +148,8 @@ export default function Home() {
         <Problem />
         <PlanLimits />
         <p className="mx-auto w-full max-w-4xl px-4 pt-6 text-center text-sm sm:px-6">
+          Hit the cap, buy credits, keep going: token limits (for example 1,000,000 tokens a day per
+          user) with buyable credits covering the overflow.{" "}
           <Link href="/credits" className="font-medium text-accent underline">
             Credits, allowances and paywalls in detail →
           </Link>

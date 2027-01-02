@@ -19,15 +19,22 @@ function tryRule(p: Params): ReplayRule | null {
   const period = one(p.try_period) as ReplayRule["period"];
   const maxRequests = pos(one(p.try_calls));
   const maxCostUsd = pos(one(p.try_usd));
-  if (!plan || !PLAN_PERIODS.includes(period) || (maxRequests === null && maxCostUsd === null)) return null;
-  return { plan, period, maxRequests: maxRequests === null ? null : Math.floor(maxRequests), maxCostUsd };
+  const maxTokens = pos(one(p.try_tokens));
+  if (!plan || !PLAN_PERIODS.includes(period) || (maxRequests === null && maxCostUsd === null && maxTokens === null)) return null;
+  return {
+    plan,
+    period,
+    maxRequests: maxRequests === null ? null : Math.floor(maxRequests),
+    maxCostUsd,
+    maxTokens: maxTokens === null ? null : Math.floor(maxTokens),
+  };
 }
 
 /** "What would these limits have saved?": replays past daily usage against the limits. */
 export async function DryRun({ appId, rules, params }: { appId: string; rules: Rule[]; params: Params }) {
   const days = one(params.days) === "90" ? 90 : 30;
   const extra = tryRule(params);
-  const saved: ReplayRule[] = rules.map((r) => ({ plan: r.plan, period: r.period, maxRequests: r.maxRequests, maxCostUsd: r.maxCostUsd === null ? null : Number(r.maxCostUsd) }));
+  const saved: ReplayRule[] = rules.map((r) => ({ plan: r.plan, period: r.period, maxRequests: r.maxRequests, maxCostUsd: r.maxCostUsd === null ? null : Number(r.maxCostUsd), maxTokens: r.maxTokens }));
   const applied = extra ? [...saved.filter((r) => !(r.plan === extra.plan && r.period === extra.period)), extra] : saved;
 
   const input = await replayInputs(metricsDb(), appId, lastDays(days));
@@ -46,7 +53,7 @@ export async function DryRun({ appId, rules, params }: { appId: string; rules: R
       <div className="flex flex-col gap-4 text-sm">
         <form className="flex flex-col gap-2 rounded border border-dashed border-foreground/15 p-3">
           <p className="text-foreground/70">Try a limit without saving it. It replaces a saved limit for the same plan and period in this dry run only.</p>
-          <div className="grid gap-2 sm:grid-cols-[1fr_130px_120px_120px_100px_auto]">
+          <div className="grid gap-2 sm:grid-cols-[1fr_120px_110px_110px_130px_100px_auto]">
             <Input name="try_plan" list="plan-names" placeholder="Plan" defaultValue={extra?.plan ?? "free"} />
             <select name="try_period" className="rounded-xl border border-black/10 bg-white px-2 py-1.5 text-sm" defaultValue={extra?.period ?? "day"}>
               {PLAN_PERIODS.map((p) => (
@@ -57,6 +64,7 @@ export async function DryRun({ appId, rules, params }: { appId: string; rules: R
             </select>
             <Input name="try_calls" inputMode="numeric" placeholder="AI calls" defaultValue={extra?.maxRequests ?? ""} />
             <Input name="try_usd" inputMode="decimal" placeholder="or USD" defaultValue={extra?.maxCostUsd ?? ""} />
+            <Input name="try_tokens" inputMode="numeric" placeholder="or tokens" defaultValue={extra?.maxTokens ?? ""} />
             <select name="days" className="rounded-xl border border-black/10 bg-white px-2 py-1.5 text-sm" defaultValue={String(days)}>
               <option value="30">30 days</option>
               <option value="90">90 days</option>

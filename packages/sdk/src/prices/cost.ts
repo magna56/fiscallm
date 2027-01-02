@@ -27,6 +27,8 @@ export interface ModelPrice extends Rates {
 }
 
 export interface PriceOverride {
+  // "*" matches any provider (the fallback for a custom model price set
+  // under a different provider than the event's); an exact provider wins.
   provider: Provider;
   // "*" covers every model of the provider; an exact model wins over it.
   model: string;
@@ -35,6 +37,9 @@ export interface PriceOverride {
   discountPct?: number;
   // Flat prices of the customer's own; used instead of the list price.
   rates?: Rates;
+  // Higher wins before specificity and date. Custom model prices
+  // (model_price_overrides) use 1 so they beat negotiated discounts.
+  priority?: number;
 }
 
 export interface Usage {
@@ -95,11 +100,26 @@ function findOverride(
   ids: string[],
   day: string,
 ) {
-  for (const id of [...ids, "*"]) {
-    const o = latest(overrides, provider, id, day);
-    if (o) return o;
+  // Higher priority first; then most specific: exact provider + exact model
+  // (dated id before undated), exact provider + "*", any provider + exact
+  // model, "*"+"*"; then the latest effective date.
+  let best: { o: PriceOverride; rank: number } | undefined;
+  for (const o of overrides) {
+    if (o.effectiveFrom > day) continue;
+    const providerTier = o.provider === provider ? 0 : o.provider === "*" ? 1 : -1;
+    const modelTier = o.model === "*" ? ids.length : ids.indexOf(o.model);
+    if (providerTier < 0 || modelTier < 0) continue;
+    const rank = providerTier * (ids.length + 1) + modelTier;
+    if (
+      !best ||
+      (o.priority ?? 0) > (best.o.priority ?? 0) ||
+      ((o.priority ?? 0) === (best.o.priority ?? 0) &&
+        (rank < best.rank || (rank === best.rank && o.effectiveFrom > best.o.effectiveFrom)))
+    ) {
+      best = { o, rank };
+    }
   }
-  return undefined;
+  return best?.o;
 }
 
 function charge(u: Usage, r: Rates): number {

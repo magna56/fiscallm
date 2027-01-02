@@ -67,10 +67,10 @@ const SETUP_GUIDE = {
   waysToSendUsage: [
     { name: "OpenTelemetry", how: `Point an OTLP/HTTP trace exporter at ${SITE}/api/v1/otel with header "Authorization: Bearer <ingest key>". Spans that follow the GenAI conventions (Vercel AI SDK, OpenLLMetry, OpenInference) become cost events. Set the "user.id" attribute.`, guide: `${SITE}/integrations/opentelemetry` },
     { name: "LiteLLM", how: `Add a generic_api callback with endpoint ${SITE}/api/v1/litellm and the same Authorization header. LiteLLM's own cost figure is used. Send "user" with each request.`, guide: `${SITE}/integrations/litellm` },
-    { name: "SDK", how: 'npm install fiscallm (or pip install fiscallm), then meter.trackOpenAI(response, { userId }) after each call. Also trackAnthropic and trackGemini.', guide: `${SITE}/docs` },
+    { name: "SDK", how: 'npm install fiscallm (or pip install fiscallm), then meter.trackOpenAI(response, { userId }) after each call. Also trackAnthropic (Claude wrappers), trackOpenAICompatible (vLLM/Ollama/Codex) and trackTokens (self-hosted counts, no provider/price needed). Recipes: docs#quick-setup.', guide: `${SITE}/docs` },
     { name: "HTTP", how: `POST ${SITE}/api/v1/events with a batch of events.`, guide: `${SITE}/docs` },
   ],
-  revenue: "Connect RevenueCat (one click) or Stripe, or POST /api/v1/revenue. The user id on usage must be the same id the revenue source knows.",
+  revenue: "Connect RevenueCat (one click) or Stripe, POST /api/v1/revenue, or skip billing entirely: meter.setPlan(userId, \"pro\") + meter.grantCredits(userId, { credits, idempotencyKey: orderId }) from your own checkout. The user id on usage must be the same id the revenue source knows.",
   limitsByPlan: `Set an allowance per plan on the app's Limits page (AI calls, USD or tokens — e.g. 1,000,000 tokens a day; per day, per month or in total). Users past a token cap can buy credits (1 credit = 1,000 tokens by default) to keep going; check() returns credits { balance, coveringOverflow } and only overflow tokens are debited. Before each AI call, call meter.check(userId) or POST ${SITE}/api/v1/check with { "userId" } and the ingest key. The answer has allow, reason, plan and limits (limit, used, remaining, resetsAt), for an in-app "3 left today" and a paywall at zero. Guide: ${SITE}/guides/ai-usage-limits-by-plan`,
   readBack: `GET ${SITE}/api/v1/metrics/overview, /users, /plans and /breakdown with the same key, or the margin tools of this server.`,
   agentSkill: `${SITE}/skill.md`,

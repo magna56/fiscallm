@@ -427,7 +427,7 @@ def verify(raw_body: bytes, header: str, secret: str) -> bool:
 
         <h2 id="plan-limits">Limits by plan</h2>
         <p>
-          Give each plan its own AI allowance: 20 calls a day on free, 500 a month on Pro, $5 of AI a month on any paid plan. FiscaLLM knows each
+          Give each plan its own AI allowance: 20 calls a day on free, 500 a month on Pro, $5 of AI a month on any paid plan, or a token cap such as 1,000,000 tokens a day per user. FiscaLLM knows each
           user&apos;s plan from <a href="#revenuecat">RevenueCat</a> or <a href="#stripe">Stripe</a>, counts their AI calls and cost, and tells your
           backend whether to allow the next call and how much is left. You keep no quota table and no reset job. Full guide:{" "}
           <Link href="/guides/ai-usage-limits-by-plan">AI usage limits per subscription plan</Link>.
@@ -440,8 +440,8 @@ def verify(raw_body: bytes, header: str, secret: str) -> bool:
         </p>
         <ol>
           <li>
-            In the app, open <strong>Limits</strong> and add a limit: a plan, a period (a day, a month, or in total), and a number of AI calls, an
-            amount in USD, or both.
+            In the app, open <strong>Limits</strong> and add a limit: a plan, a period (a day, a month, or in total), and a number of tokens, a number of AI calls, an
+            amount in USD, or a combination.
           </li>
           <li>Ask before each AI call, and track the call as usual:</li>
         </ol>
@@ -532,6 +532,36 @@ Authorization: Bearer fsk_…
                    "remaining": 0, "resetsAt": "2026-11-12T00:00:00.000Z" }],
       "spentToday": 0.21, "spent30d": 1.9, "dailyLimit": null, "monthlyLimit": null }`}</code>
         </pre>
+
+        <h2 id="credits">Credits and top-ups</h2>
+        <p>
+          A token cap does not have to be a hard paywall. Sell buyable credits — denominated in tokens, 1
+          credit = 1,000 tokens by default and configurable — and a user who reaches the cap (for example
+          1,000,000 tokens a day) can top up and keep going. Credits cover{" "}
+          <strong>overflow past the token cap only</strong>: usage inside the allowance never touches the
+          balance, and overflow tokens debit it when the call is metered. A per-user budget marked{" "}
+          <strong>Block</strong> (below) still wins over credits.
+        </p>
+        <p>
+          Grant credits by mapping a purchase to a credit pack: a RevenueCat{" "}
+          <code>NON_RENEWING_PURCHASE</code> consumable, a Stripe one-time payment,{" "}
+          <code>trackRevenue</code> with <code>oneTime</code>, or directly with{" "}
+          <code>POST /v1/credits/grant</code>. The same <code>meter.check()</code> call then reports the
+          balance for your paywall or top-up screen:
+        </p>
+        <pre>
+          <code>{`const { allow, limits, credits } = await meter.check(userId);
+if (!allow) return respond(402, { paywall: true, balance: credits.balance });
+
+// cap reached but credits.coveringOverflow is true: allow stays true,
+// and tokens past the cap debit credits.balance (1 credit = 1,000 tokens
+// by default; credits.tokensPerCredit says the configured rate)
+const reply = await openai.chat.completions.create({ ... });
+meter.trackOpenAI(reply, { userId });`}</code>
+        </pre>
+        <p>
+          More on pricing packs and the cap → top-up flow: <Link href="/credits">Credits and allowances</Link>.
+        </p>
 
         <h2 id="caps">Spending caps</h2>
         <p>

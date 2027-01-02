@@ -1,0 +1,65 @@
+# Publishes the SDKs with trusted publishing (OIDC): no npm or PyPI token and
+# no one-time code. Run it from the Actions tab ("Run workflow") after bumping
+# packages/sdk/package.json and/or packages/sdk-python/pyproject.toml.
+# A version that is already published is skipped, not an error.
+# One-time setup on each registry: add this repo and "publish.yml" as a
+# trusted publisher (npm: package Settings; PyPI: project Publishing).
+name: Publish
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  npm:
+    name: npm (fiscallm)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - run: npm install -g npm@latest
+      - run: pnpm install --frozen-lockfile
+      - name: Publish if this version is new
+        working-directory: packages/sdk
+        run: |
+          v=$(node -p "require('./package.json').version")
+          if npm view "fiscallm@$v" version >/dev/null 2>&1; then
+            echo "fiscallm@$v is already on npm, skipping"
+          else
+            npm publish --access public
+          fi
+
+  pypi:
+    name: PyPI (fiscallm)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Build
+        working-directory: packages/sdk-python
+        run: |
+          python -m pip install build
+          python -m build
+      - name: Check if this version is new
+        id: check
+        working-directory: packages/sdk-python
+        run: |
+          v=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          if curl -fsS "https://pypi.org/pypi/fiscallm/$v/json" >/dev/null 2>&1; then
+            echo "fiscallm $v is already on PyPI, skipping"; echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.new == 'true'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: packages/sdk-python/dist

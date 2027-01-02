@@ -1,4 +1,7 @@
 import { cost, type ModelPrice, type PriceOverride, schema } from "@fiscallm/shared";
+import { creditSettings, debitCredits } from "@fiscallm/shared/credits";
+import type { MetricsDb } from "@fiscallm/shared/metrics";
+import { overflowTokens, tokenCapsFor } from "@fiscallm/shared/plan-limits";
 import { sql } from "drizzle-orm";
 import type { AnyDb } from "./db";
 import type { IngestEvent } from "./validate";
@@ -59,13 +62,14 @@ export async function storeEvents(db: AnyDb, rows: AiEventRow[]): Promise<Ingest
     const fresh = rows.filter((r) => newIds.has(r.id));
 
     // Micro-dollars as integers, so sums do not drift.
-    const daily = new Map<string, { userId: string; day: string; micros: number; requests: number }>();
+    const daily = new Map<string, { userId: string; day: string; micros: number; requests: number; tokens: number }>();
     for (const r of fresh) {
       const day = (r.ts as Date).toISOString().slice(0, 10);
       const key = `${r.userId}\u0000${day}`;
-      const d = daily.get(key) ?? { userId: r.userId, day, micros: 0, requests: 0 };
+      const d = daily.get(key) ?? { userId: r.userId, day, micros: 0, requests: 0, tokens: 0 };
       d.micros += Math.round(Number(r.costUsd ?? 0) * 1e8);
       d.requests += 1;
+      d.tokens += (r.inputTokens ?? 0) + (r.outputTokens ?? 0) + (r.cachedTokens ?? 0) + (r.cacheWriteTokens ?? 0);
       daily.set(key, d);
     }
 
@@ -80,6 +84,7 @@ export async function storeEvents(db: AnyDb, rows: AiEventRow[]): Promise<Ingest
             day: d.day,
             costUsd: (d.micros / 1e8).toFixed(8),
             requests: d.requests,
+            tokens: d.tokens,
           })),
         )
         .onConflictDoUpdate({
@@ -87,8 +92,40 @@ export async function storeEvents(db: AnyDb, rows: AiEventRow[]): Promise<Ingest
           set: {
             costUsd: sql`${schema.dailyUserCost.costUsd} + excluded.cost_usd`,
             requests: sql`${schema.dailyUserCost.requests} + excluded.requests`,
+            tokens: sql`${schema.dailyUserCost.tokens} + excluded.tokens`,
           },
         });
+    }
+
+    // Credits: debit only today's overflow tokens past the user's token
+    // cap (backfilled history never debits). No cap or no credits = no debit.
+    if (fresh.length > 0) {
+      const appId = rows[0]!.appId;
+      const mdb = tx as unknown as MetricsDb;
+      const settings = await creditSettings(mdb, appId);
+      if (settings?.overflow) {
+        const today = new Date().toISOString().slice(0, 10);
+        const byUser = new Map<string, { tokens: number; ids: string[] }>();
+        for (const r of fresh) {
+          if ((r.ts as Date).toISOString().slice(0, 10) !== today) continue;
+          const tokens = (r.inputTokens ?? 0) + (r.outputTokens ?? 0) + (r.cachedTokens ?? 0) + (r.cacheWriteTokens ?? 0);
+          if (tokens <= 0) continue;
+          const g = byUser.get(r.userId) ?? { tokens: 0, ids: [] };
+          g.tokens += tokens;
+          g.ids.push(r.id);
+          byUser.set(r.userId, g);
+        }
+        for (const [userId, g] of byUser) {
+          const caps = await tokenCapsFor(mdb, appId, userId);
+          const overflow = overflowTokens(caps, g.tokens);
+          if (overflow <= 0) continue;
+          // Idempotent per batch of fresh events: a retry inserts nothing,
+          // so it never reaches here; the ledger key is a second guard.
+          const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(g.ids.sort().join(",")));
+          const sourceId = `ingest:${Array.from(new Uint8Array(digest).slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+          await debitCredits(mdb, appId, userId, overflow / settings.tokensPerCredit, sourceId);
+        }
+      }
     }
 
     return {

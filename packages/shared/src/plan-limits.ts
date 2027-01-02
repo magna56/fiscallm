@@ -4,6 +4,7 @@
 
 import { eq, sql } from "drizzle-orm";
 import { type Allowance, checkAllowance } from "./alerts";
+import { type CreditStatus, creditStatus } from "./credits";
 import { monthStart, nextMonthStart } from "./limits";
 import type { MetricsDb } from "./metrics";
 import * as schema from "./schema";
@@ -22,7 +23,7 @@ export const PERIOD_LABELS: Record<schema.PlanPeriod, string> = {
 
 export interface LimitStatus {
   period: schema.PlanPeriod;
-  unit: "requests" | "usd";
+  unit: "requests" | "usd" | "tokens";
   limit: number;
   used: number;
   /** Never below 0. */
@@ -40,6 +41,8 @@ export interface PlanAllowance extends Allowance {
   limitsFrom: string | null;
   /** One entry per limit that applies, with what is left of it. */
   limits: LimitStatus[];
+  /** Buyable-credit balance; null when credits are not configured for the app. */
+  credits: CreditStatus | null;
 }
 
 type Row = Record<string, unknown>;
@@ -73,7 +76,10 @@ const usd = (n: number) => `$${n.toFixed(n !== 0 && Math.abs(n) < 1 ? 4 : 2)}`;
 const WHEN: Record<schema.PlanPeriod, string> = { day: "today", month: "this month", total: "in total" };
 
 function describe(plan: string, l: LimitStatus): string {
-  const amount = l.unit === "usd" ? `${usd(l.used)} of ${usd(l.limit)}` : `${l.used.toLocaleString("en-US")} of ${l.limit.toLocaleString("en-US")} AI calls`;
+  const amount =
+    l.unit === "usd"
+      ? `${usd(l.used)} of ${usd(l.limit)}`
+      : `${l.used.toLocaleString("en-US")} of ${l.limit.toLocaleString("en-US")} ${l.unit === "tokens" ? "tokens" : "AI calls"}`;
   return `${plan} plan limit reached (${amount} ${WHEN[l.period]})`;
 }
 
@@ -112,7 +118,15 @@ export async function checkPlanAllowance(db: MetricsDb, appId: string, userId: s
   const applied = rules.filter((r) => r.plan === limitsFrom);
 
   const budget = await checkAllowance(db, appId, ids, now);
-  const out: PlanAllowance = { ...budget, plan: plan ?? state, productId, limitsFrom, limits: [] };
+  const status = await creditStatus(db, appId, who?.canonical ?? userId, ids);
+  const out: PlanAllowance = {
+    ...budget,
+    plan: plan ?? state,
+    productId,
+    limitsFrom,
+    limits: [],
+    credits: status.enabled ? status : null,
+  };
   if (applied.length === 0) return out;
 
   const today = now.toISOString().slice(0, 10);
@@ -125,9 +139,9 @@ export async function checkPlanAllowance(db: MetricsDb, appId: string, userId: s
   const since = applied.some((r) => r.period === "total") ? sql`` : sql`AND day >= ${month}::date`;
   const [u] = await rows<Record<string, string | null>>(
     db,
-    sql`SELECT sum(requests) FILTER (WHERE day = ${today}::date) AS day_n, sum(cost_usd) FILTER (WHERE day = ${today}::date) AS day_usd,
-               sum(requests) FILTER (WHERE day >= ${month}::date) AS month_n, sum(cost_usd) FILTER (WHERE day >= ${month}::date) AS month_usd,
-               sum(requests) AS total_n, sum(cost_usd) AS total_usd
+    sql`SELECT sum(requests) FILTER (WHERE day = ${today}::date) AS day_n, sum(cost_usd) FILTER (WHERE day = ${today}::date) AS day_usd, sum(tokens) FILTER (WHERE day = ${today}::date) AS day_tok,
+               sum(requests) FILTER (WHERE day >= ${month}::date) AS month_n, sum(cost_usd) FILTER (WHERE day >= ${month}::date) AS month_usd, sum(tokens) FILTER (WHERE day >= ${month}::date) AS month_tok,
+               sum(requests) AS total_n, sum(cost_usd) AS total_usd, sum(tokens) AS total_tok
         FROM daily_user_cost WHERE app_id = ${appId}::uuid AND user_id IN (${idList}) ${since}`,
   );
   const resetsAt: Record<schema.PlanPeriod, string | null> = {
@@ -142,11 +156,25 @@ export async function checkPlanAllowance(db: MetricsDb, appId: string, userId: s
       out.limits.push({ period, unit, limit, used, remaining: Math.max(0, round(limit - used)), resetsAt: resetsAt[period] });
     if (rule.maxRequests !== null) add("requests", rule.maxRequests, Number(u?.[`${period}_n`] ?? 0));
     if (rule.maxCostUsd !== null) add("usd", Number(rule.maxCostUsd), round(Number(u?.[`${period}_usd`] ?? 0)));
+    if (rule.maxTokens !== null) add("tokens", rule.maxTokens, Number(u?.[`${period}_tok`] ?? 0));
   }
-  const reached = out.limits.find((l) => l.remaining <= 0);
-  // A budget marked "Block" already refused; keep its reason.
-  if (reached && out.allow) return { ...out, allow: false, reason: describe(limitsFrom ?? out.plan, reached) };
-  return out;
+  const reached = out.limits.filter((l) => l.remaining <= 0);
+  // A budget marked "Block" already refused; keep its reason. Credits never
+  // override a Block budget, a request limit, or a USD limit.
+  if (!out.allow || reached.length === 0) return out;
+  const hard = reached.find((l) => l.unit !== "tokens");
+  if (hard) return { ...out, allow: false, reason: describe(limitsFrom ?? out.plan, hard) };
+  // Only a token cap is reached: bought credits cover the overflow.
+  const tokenCap = reached[0]!;
+  if (out.credits && out.credits.overflow && out.credits.balance > 0) {
+    return { ...out, allow: true, credits: { ...out.credits, coveringOverflow: true } };
+  }
+  const base = describe(limitsFrom ?? out.plan, tokenCap);
+  return {
+    ...out,
+    allow: false,
+    reason: out.credits ? `${base} — out of credits (${out.credits.balance} left), buy credits to continue` : base,
+  };
 }
 
 export interface LimitHit {
@@ -179,14 +207,19 @@ export async function usersAtLimit(db: MetricsDb, appId: string, now = new Date(
     };
     const minCalls = lowest((r) => r.maxRequests);
     const minUsd = lowest((r) => (r.maxCostUsd === null ? null : Number(r.maxCostUsd)));
+    const minTok = lowest((r) => r.maxTokens);
     const having = sql.join(
-      [...(minCalls === null ? [] : [sql`sum(d.requests) >= ${minCalls}`]), ...(minUsd === null ? [] : [sql`sum(d.cost_usd) >= ${minUsd}`])],
+      [
+        ...(minCalls === null ? [] : [sql`sum(d.requests) >= ${minCalls}`]),
+        ...(minUsd === null ? [] : [sql`sum(d.cost_usd) >= ${minUsd}`]),
+        ...(minTok === null ? [] : [sql`sum(d.tokens) >= ${minTok}`]),
+      ],
       sql` OR `,
     );
     const since = from[period] === null ? sql`` : sql`AND d.day >= ${from[period]}::date`;
-    const found = await rows<{ user_id: string; n: string; usd: string; state: string | null; product_id: string | null; expires_at: string | Date | null }>(
+    const found = await rows<{ user_id: string; n: string; usd: string; tok: string; state: string | null; product_id: string | null; expires_at: string | Date | null }>(
       db,
-      sql`SELECT coalesce(a.canonical_user_id, d.user_id) AS user_id, sum(d.requests) AS n, sum(d.cost_usd) AS usd,
+      sql`SELECT coalesce(a.canonical_user_id, d.user_id) AS user_id, sum(d.requests) AS n, sum(d.cost_usd) AS usd, sum(d.tokens) AS tok,
                  s.state, s.product_id, s.expires_at
           FROM daily_user_cost d
           LEFT JOIN user_aliases a ON a.app_id = d.app_id AND a.alias = d.user_id
@@ -208,7 +241,63 @@ export async function usersAtLimit(db: MetricsDb, appId: string, now = new Date(
       const cost = round(Number(u.usd));
       if (rule.maxRequests !== null && calls >= rule.maxRequests) hits.push({ ...base, unit: "requests", used: calls, limit: rule.maxRequests });
       else if (rule.maxCostUsd !== null && cost >= Number(rule.maxCostUsd)) hits.push({ ...base, unit: "usd", used: cost, limit: Number(rule.maxCostUsd) });
+      else if (rule.maxTokens !== null && Number(u.tok) >= rule.maxTokens) hits.push({ ...base, unit: "tokens", used: Number(u.tok), limit: rule.maxTokens });
     }
   }
   return hits;
+}
+
+export interface TokenCap {
+  period: schema.PlanPeriod;
+  cap: number;
+  /** Tokens used in the current period, from the daily rollup. */
+  used: number;
+}
+
+/**
+ * The token caps that apply to this user right now, with current usage.
+ * Ingest uses it to debit credits for overflow tokens only: a batch that
+ * takes usage from below the cap to above it debits just the part above.
+ */
+export async function tokenCapsFor(db: MetricsDb, appId: string, userId: string, now = new Date()): Promise<TokenCap[]> {
+  const rules = await db.select().from(schema.planLimits).where(eq(schema.planLimits.appId, appId));
+  if (!rules.some((r) => r.maxTokens !== null)) return [];
+  const [who] = await rows<Who>(
+    db,
+    sql`WITH c AS (
+          SELECT coalesce((SELECT canonical_user_id FROM user_aliases WHERE app_id = ${appId}::uuid AND alias = ${userId}), ${userId}) AS id
+        )
+        SELECT c.id AS canonical, s.state, s.product_id, s.expires_at,
+               (SELECT array_agg(alias) FROM user_aliases WHERE app_id = ${appId}::uuid AND canonical_user_id = c.id) AS aliases
+        FROM c LEFT JOIN subscribers s ON s.app_id = ${appId}::uuid AND s.user_id = c.id`,
+  );
+  const ids = [...new Set([userId, who?.canonical ?? userId, ...(who?.aliases ?? [])])];
+  const state = planState(who?.state ? { state: who.state, expiresAt: who.expires_at ? new Date(who.expires_at) : null } : undefined, now);
+  const productId = state === "free" ? null : (who?.product_id ?? null);
+  const limitsFrom = planCandidates(state, productId).find((name) => rules.some((r) => r.plan === name)) ?? null;
+  const applied = rules.filter((r) => r.plan === limitsFrom && r.maxTokens !== null);
+  if (applied.length === 0) return [];
+  const today = now.toISOString().slice(0, 10);
+  const month = monthStart(now);
+  const idList = sql.join(ids.map((u) => sql`${u}`), sql`, `);
+  const since = applied.some((r) => r.period === "total") ? sql`` : sql`AND day >= ${month}::date`;
+  const [u] = await rows<Record<string, string | null>>(
+    db,
+    sql`SELECT sum(tokens) FILTER (WHERE day = ${today}::date) AS day_tok,
+               sum(tokens) FILTER (WHERE day >= ${month}::date) AS month_tok,
+               sum(tokens) AS total_tok
+        FROM daily_user_cost WHERE app_id = ${appId}::uuid AND user_id IN (${idList}) ${since}`,
+  );
+  return applied.map((r) => ({ period: r.period, cap: r.maxTokens!, used: Number(u?.[`${r.period}_tok`] ?? 0) }));
+}
+
+/**
+ * Overflow tokens in a batch: for each cap, the part of the batch that sits
+ * above the cap given usage after the batch; the tightest cap wins. Zero
+ * when no cap applies or the batch stays inside every cap.
+ */
+export function overflowTokens(caps: TokenCap[], batchTokens: number): number {
+  let overflow = 0;
+  for (const c of caps) overflow = Math.max(overflow, Math.min(batchTokens, Math.max(0, c.used - c.cap)));
+  return overflow;
 }

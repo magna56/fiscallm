@@ -233,6 +233,8 @@ export const dailyUserCost = pgTable(
     day: date("day").notNull(),
     costUsd: usd("cost_usd").notNull().default("0"),
     requests: integer("requests").notNull().default(0),
+    // input + output + cached + cache-write tokens, for token plan limits.
+    tokens: bigint("tokens", { mode: "number" }).notNull().default(0),
   },
   (t) => [
     primaryKey({ columns: [t.appId, t.userId, t.day] }),
@@ -329,12 +331,86 @@ export const planLimits = pgTable(
     plan: text("plan").notNull(),
     // UTC day, UTC calendar month, or "total" (never resets).
     period: text("period", { enum: PLAN_PERIODS }).notNull(),
-    // AI calls, USD of AI cost, or both; the user is refused at the first one reached.
+    // AI calls, USD of AI cost, tokens, or a mix; refused at the first one reached.
     maxRequests: integer("max_requests"),
     maxCostUsd: usd("max_cost_usd"),
+    maxTokens: bigint("max_tokens", { mode: "number" }),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [uniqueIndex("plan_limits_app_plan_period").on(t.appId, t.plan, t.period)],
+).enableRLS();
+
+
+// Buyable credits, denominated in tokens: a user who reaches their token
+// plan limit can keep going by spending credits on the overflow only.
+// Absent credit_settings row = credits disabled for the app.
+export const CREDIT_BUCKETS = ["promo", "purchased"] as const;
+export type CreditBucket = (typeof CREDIT_BUCKETS)[number];
+
+export const creditSettings = pgTable("credit_settings", {
+  appId: uuid("app_id")
+    .primaryKey()
+    .references(() => apps.id, { onDelete: "cascade" }),
+  // Tokens one credit buys. Default: 1 credit = 1,000 tokens.
+  tokensPerCredit: integer("tokens_per_credit").notNull().default(1000),
+  // Credits may cover usage past a token plan limit.
+  overflow: boolean("overflow").notNull().default(true),
+  createdAt: ts("created_at").notNull().defaultNow(),
+}).enableRLS();
+
+// A top-up product (RevenueCat consumable, Stripe one-time price, or a
+// trackRevenue oneTime product) mapped to the credits it grants.
+export const creditProducts = pgTable(
+  "credit_products",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    appId: uuid("app_id")
+      .notNull()
+      .references(() => apps.id, { onDelete: "cascade" }),
+    productId: text("product_id").notNull(),
+    credits: numeric("credits", { precision: 18, scale: 4 }).notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("credit_products_app_product").on(t.appId, t.productId)],
+).enableRLS();
+
+// Append-only credit ledger. Balance = SUM(delta) per bucket; never updated.
+// sourceId is the idempotency key (webhook event id, ingest batch, grant key).
+export const creditLedger = pgTable(
+  "credit_ledger",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    appId: uuid("app_id")
+      .notNull()
+      .references(() => apps.id, { onDelete: "cascade" }),
+    // Canonical user id (aliases resolved before write).
+    userId: text("user_id").notNull(),
+    bucket: text("bucket", { enum: CREDIT_BUCKETS }).notNull(),
+    // + grant, - debit/refund; fractional (overflow tokens / tokensPerCredit).
+    delta: numeric("delta", { precision: 18, scale: 4 }).notNull(),
+    reason: text("reason", { enum: ["topup", "promo", "usage", "refund", "adjustment"] }).notNull(),
+    sourceId: text("source_id"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("credit_ledger_idem").on(t.appId, t.reason, t.sourceId, t.bucket),
+    index("credit_ledger_app_user").on(t.appId, t.userId),
+  ],
+).enableRLS();
+
+// Materialised balance for O(1) check(); the ledger is the source of truth.
+export const creditBalances = pgTable(
+  "credit_balances",
+  {
+    appId: uuid("app_id")
+      .notNull()
+      .references(() => apps.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull(),
+    bucket: text("bucket", { enum: CREDIT_BUCKETS }).notNull(),
+    balance: numeric("balance", { precision: 18, scale: 4 }).notNull().default("0"),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.appId, t.userId, t.bucket] })],
 ).enableRLS();
 
 // A source that is read with a key of the customer's (Cursor, OpenAI,

@@ -15,6 +15,7 @@ export interface ReplayRule {
   period: ReplayPeriod;
   maxRequests: number | null;
   maxCostUsd: number | null;
+  maxTokens?: number | null;
 }
 
 export interface ReplayUser {
@@ -31,6 +32,7 @@ export interface ReplayDay {
   day: string;
   costUsd: number;
   requests: number;
+  tokens?: number;
 }
 
 export interface ReplayUserResult {
@@ -89,7 +91,7 @@ export function replayLimits(users: ReplayUser[], days: ReplayDay[], rules: Repl
   for (const u of known.values()) {
     const limitsFrom = replayCandidates(u.state, u.productId).find((p) => rules.some((r) => r.plan === p)) ?? null;
     const applied = rules.filter((r) => r.plan === limitsFrom);
-    const used = applied.map(() => ({ key: "", n: 0, usd: 0 }));
+    const used = applied.map(() => ({ key: "", n: 0, usd: 0, tok: 0 }));
     const history = (byUser.get(u.userId) ?? []).slice().sort((a, b) => a.day.localeCompare(b.day));
     let cost = 0;
     let saved = 0;
@@ -100,14 +102,16 @@ export function replayLimits(users: ReplayUser[], days: ReplayDay[], rules: Repl
       let keep = 1;
       applied.forEach((r, i) => {
         const k = periodKey(r.period, d.day);
-        if (used[i]!.key !== k) used[i] = { key: k, n: 0, usd: 0 };
+        if (used[i]!.key !== k) used[i] = { key: k, n: 0, usd: 0, tok: 0 };
         if (r.maxRequests !== null && d.requests > 0) keep = Math.min(keep, Math.max(0, r.maxRequests - used[i]!.n) / d.requests);
         if (r.maxCostUsd !== null && d.costUsd > 0) keep = Math.min(keep, Math.max(0, r.maxCostUsd - used[i]!.usd) / d.costUsd);
+        if (r.maxTokens != null && (d.tokens ?? 0) > 0) keep = Math.min(keep, Math.max(0, r.maxTokens - used[i]!.tok) / (d.tokens ?? 0));
       });
       keep = Math.max(0, Math.min(1, keep));
       used.forEach((c) => {
         c.n += d.requests * keep;
         c.usd += d.costUsd * keep;
+        c.tok += (d.tokens ?? 0) * keep;
       });
       if (keep < 1) {
         saved += d.costUsd * (1 - keep);

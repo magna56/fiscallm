@@ -56,7 +56,7 @@ meter.flush()          # or: await meter.aflush()
 
 ## Limits by plan
 
-Give each plan its own AI allowance on the app's Limits page (for example `free`: 10 AI calls a day; `pro_monthly`: 500 a month; `paid`: $8 of AI a month). FiscaLLM knows each user's plan from RevenueCat or Stripe. Ask before each AI call:
+Give each plan its own AI allowance on the app's Limits page (for example `free`: 10 AI calls a day; `pro_monthly`: 1,000,000 tokens a day; `paid`: $8 of AI a month). FiscaLLM knows each user's plan from RevenueCat or Stripe. Ask before each AI call:
 
 ```python
 r = meter.check(user_id)            # await meter.acheck(user_id) in async code
@@ -68,7 +68,39 @@ meter.track_openai(res, user_id=user_id)
 remaining = r.limits[0].remaining - 1 if r.limits else None   # "3 left today"
 ```
 
-Each entry of `r.limits` has `period` (`"day"`, `"month"` or `"total"`), `unit` (`"requests"` or `"usd"`), `limit`, `used`, `remaining` and `resets_at`. Your own plan names: `meter.check(user_id, plan="team")`. The answer is cached for 5 seconds, and each tracked call is counted against it at once. [Docs](https://fiscallm.com/docs#plan-limits)
+Each entry of `r.limits` has `period` (`"day"`, `"month"` or `"total"`), `unit` (`"requests"`, `"tokens"` or `"usd"`), `limit`, `used`, `remaining` and `resets_at` — so a 1M tokens/day cap shows up as `CheckLimit(period="day", unit="tokens", limit=1000000, used=812340, remaining=187660, resets_at="…")`. Your own plan names: `meter.check(user_id, plan="team")`. The answer is cached for 5 seconds, and each tracked call is counted against it at once. [Docs](https://fiscallm.com/docs#plan-limits)
+
+## Credits
+
+Credits let a user keep going past their plan limit: the limit is used first, and credits are spent only on the overflow, at 1 credit = 1,000 tokens by default. Sell top-ups, or give credits away as a promo:
+
+```python
+# After a top-up purchase (or a promo): grant once, even if the webhook
+# is redelivered — retries with the same idempotency_key are ignored.
+status = meter.grant_credits(
+    user_id,
+    credits=500,            # 500,000 overflow tokens
+    bucket="purchased",     # or "promo" for credits you give away
+    idempotency_key=invoice_id,
+)
+
+# Show the balance in your app:
+balance = meter.balance(user_id)        # await meter.abalance(user_id) in async code
+if balance and balance.enabled:
+    show(f"{balance.balance} credits left")
+```
+
+Both answer with a `CreditStatus` (`enabled`, `balance`, `tokens_per_credit`, `covering_overflow`, and `buckets` with `promo` and `purchased`), and with `None` when FiscaLLM cannot be reached — retry a grant with the same `idempotency_key` and it cannot grant twice. `balance` answers `enabled=False` when credits are not enabled for the app. Async versions: `abalance` and `agrant_credits`.
+
+`check()` carries the same status as `r.credits` (`None` when credits are not enabled), so one call tells you everything before an AI call:
+
+```python
+r = meter.check(user_id)
+if not r.allow:
+    return paywall(top_up=True)
+if r.credits and r.credits.covering_overflow:
+    show(f"Using credits: {r.credits.balance} left")
+```
 
 OpenAI-compatible APIs work with `meter.track_openai(res, user_id=user_id, provider="groq")`.
 

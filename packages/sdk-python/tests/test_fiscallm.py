@@ -7,7 +7,7 @@ from types import SimpleNamespace as NS
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from fiscallm import CheckLimit, CheckResult, Meter  # noqa: E402
+from fiscallm import CheckLimit, CheckResult, CreditBuckets, CreditStatus, Meter  # noqa: E402
 
 
 class Recorder:
@@ -418,6 +418,126 @@ class CheckTest(unittest.TestCase):
         post_json, _ = self.server((200, b'{"allow": false, "reason": "x"}'))
         m = Meter(api_key="k", flush_interval=60, _post=Recorder(), _post_json=post_json)
         self.assertFalse(asyncio.run(m.acheck("u")).allow)
+
+
+STATUS = {"enabled": True, "balance": 120, "tokensPerCredit": 1000, "coveringOverflow": False, "buckets": {"promo": 20, "purchased": 100}}
+STATUS_OBJ = CreditStatus(enabled=True, balance=120, tokens_per_credit=1000, covering_overflow=False, buckets=CreditBuckets(promo=20, purchased=100))
+
+
+class CreditsTest(unittest.TestCase):
+    @staticmethod
+    def server(*answers):
+        """A fake _post_json/_get_json pair sharing one answer queue."""
+        calls = []
+        queue = list(answers)
+
+        def answer():
+            a = queue.pop(0) if queue else (200, json.dumps(STATUS).encode())
+            if isinstance(a, Exception):
+                raise a
+            return a
+
+        def post_json(url, headers, body):
+            calls.append((url, headers, json.loads(body)))
+            return answer()
+
+        def get_json(url, headers):
+            calls.append((url, headers, None))
+            return answer()
+
+        return post_json, get_json, calls
+
+    def make(self, *answers, **kw):
+        post_json, get_json, calls = self.server(*answers)
+        m = Meter(api_key="k", flush_interval=60, _post=Recorder(), _post_json=post_json, _get_json=get_json, **kw)
+        return m, calls
+
+    def test_balance_returns_the_servers_answer(self):
+        m, calls = self.make()
+        self.assertEqual(m.balance("user 1"), STATUS_OBJ)
+        url, headers, body = calls[0]
+        self.assertEqual(url, "https://fiscallm.com/api/v1/credits/balance?userId=user%201")
+        self.assertEqual((headers["authorization"], body), ("Bearer k", None))
+
+    def test_balance_returns_enabled_false_as_an_answer(self):
+        off = {"enabled": False, "balance": 0, "tokensPerCredit": 1000, "coveringOverflow": False, "buckets": {"promo": 0, "purchased": 0}}
+        m, _ = self.make((200, json.dumps(off).encode()))
+        self.assertEqual(m.balance("u"), CreditStatus(enabled=False, balance=0, tokens_per_credit=1000, covering_overflow=False, buckets=CreditBuckets(promo=0, purchased=0)))
+
+    def test_grant_posts_and_returns_the_new_balance(self):
+        granted = {**STATUS, "balance": 170, "buckets": {"promo": 70, "purchased": 100}}
+        m, calls = self.make((200, json.dumps(granted).encode()))
+        r = m.grant_credits("u", credits=50, bucket="promo", idempotency_key="promo-1")
+        self.assertEqual((r.balance, r.buckets.promo), (170, 70))
+        url, headers, body = calls[0]
+        self.assertEqual(url, "https://fiscallm.com/api/v1/credits/grant")
+        self.assertEqual(headers["authorization"], "Bearer k")
+        self.assertEqual(body, {"userId": "u", "credits": 50, "bucket": "promo", "idempotencyKey": "promo-1"})
+
+    def test_grant_omits_the_bucket_when_none_is_given(self):
+        m, calls = self.make()
+        m.grant_credits("u", credits=10, idempotency_key="inv_1")
+        self.assertEqual(calls[0][2], {"userId": "u", "credits": 10, "idempotencyKey": "inv_1"})
+
+    def test_failures_return_none(self):
+        m, _ = self.make((500, b""), OSError("network"), (200, b"not json"), (200, b'{"enabled": true, "balance": 5}'), (403, b""))
+        for uid in ("a", "b", "c", "d", "e"):
+            self.assertIsNone(m.balance(uid))
+        m, _ = self.make((500, b""), OSError("network"), (200, b"not json"), (200, b'{"enabled": true}'))
+        for _ in range(4):
+            self.assertIsNone(m.grant_credits("u", credits=50, bucket="purchased", idempotency_key="inv_2"))
+
+    def test_invalid_grants_make_no_call(self):
+        m, calls = self.make()
+        with self.assertLogs("fiscallm", "WARNING"):
+            self.assertIsNone(m.grant_credits("u", credits=0, idempotency_key="x"))
+            self.assertIsNone(m.grant_credits("u", credits=-5, idempotency_key="x"))
+            self.assertIsNone(m.grant_credits("u", credits=float("nan"), idempotency_key="x"))
+            self.assertIsNone(m.grant_credits("u", credits=5, idempotency_key=""))
+            self.assertIsNone(m.grant_credits("u", credits=5, bucket="free", idempotency_key="x"))
+        self.assertIsNone(m.grant_credits("", credits=5, idempotency_key="x"))
+        self.assertEqual(calls, [])
+
+    def test_no_key_no_user_or_disabled_makes_no_call(self):
+        post_json, get_json, calls = self.server()
+        self.assertIsNone(Meter(api_key=None, _post=Recorder(), _post_json=post_json, _get_json=get_json).balance("u"))
+        self.assertIsNone(Meter(api_key=None, _post=Recorder(), _post_json=post_json, _get_json=get_json).grant_credits("u", credits=5, idempotency_key="x"))
+        m, calls2 = self.make(disabled=True)
+        self.assertIsNone(m.balance("u"))
+        self.assertIsNone(m.balance(""))
+        self.assertIsNone(m.grant_credits("u", credits=5, idempotency_key="x"))
+        self.assertEqual((calls, calls2), ([], []))
+
+    def test_check_returns_credits_and_a_tokens_limit(self):
+        limits = [{"period": "day", "unit": "tokens", "limit": 1_000_000, "used": 1_000_000, "remaining": 0, "resetsAt": "2026-11-12T00:00:00.000Z"}]
+        answer = {"allow": True, "plan": "pro_monthly", "limits": limits, "credits": {**STATUS, "coveringOverflow": True}}
+        m, _ = self.make((200, json.dumps(answer).encode()))
+        r = m.check("u")
+        self.assertEqual(r.limits, (CheckLimit(period="day", unit="tokens", limit=1_000_000, used=1_000_000, remaining=0, resets_at="2026-11-12T00:00:00.000Z"),))
+        self.assertEqual(r.credits, CreditStatus(enabled=True, balance=120, tokens_per_credit=1000, covering_overflow=True, buckets=CreditBuckets(promo=20, purchased=100)))
+
+    def test_check_credits_none_when_not_enabled(self):
+        m, _ = self.make((200, b'{"allow": true, "limits": [], "credits": null}'))
+        self.assertIsNone(m.check("u").credits)
+
+    def test_tracked_tokens_count_against_the_remembered_answer_without_refusing(self):
+        limits = [{"period": "day", "unit": "tokens", "limit": 1_000_000, "used": 999_000, "remaining": 1000, "resetsAt": None}]
+        answer = {"allow": True, "plan": "pro_monthly", "limits": limits, "credits": {**STATUS, "coveringOverflow": True}}
+        m, calls = self.make((200, json.dumps(answer).encode()))
+        m.check("u")
+        m.track(user_id="u", provider="openai", model="gpt-4o-mini", input_tokens=1500, output_tokens=500)
+        r = m.check("u")
+        # Past the token limit, but credits may be covering it: the server decides.
+        self.assertTrue(r.allow)
+        self.assertEqual((r.limits[0].used, r.limits[0].remaining), (1_001_000, 0))
+        self.assertTrue(r.credits.covering_overflow)
+        self.assertEqual(len(calls), 1)
+
+    def test_async_versions(self):
+        m, _ = self.make()
+        self.assertEqual(asyncio.run(m.abalance("u")), STATUS_OBJ)
+        m, _ = self.make()
+        self.assertEqual(asyncio.run(m.agrant_credits("u", credits=5, idempotency_key="x")), STATUS_OBJ)
 
 
 if __name__ == "__main__":

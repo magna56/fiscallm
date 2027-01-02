@@ -10,6 +10,16 @@ export const metadata: Metadata = {
 
 const GUIDES = [
   {
+    href: "/guides/meter-self-hosted-llm-per-user",
+    title: "How to meter a self-hosted LLM per user (Qwen on vLLM or Ollama)",
+    body: "Tokens per user on your own GPU, pricing the model from GPU cost in $/1M tokens, a 1M-token daily cap per plan and credits past it. No RevenueCat or Stripe needed.",
+  },
+  {
+    href: "/guides/saas-wrapper-claude-codex-metering",
+    title: "Metering a SaaS wrapper around Claude or Codex: caps, credits, margin",
+    body: "Flat price in, variable token bill out: meter each call per user, cap each plan, sell credits through your own checkout, and see margin per user.",
+  },
+  {
     href: "/guides/limit-ai-tokens-per-user-per-day",
     title: "How to limit AI tokens per user per day (and sell credits past the cap)",
     body: "Cap each plan at 1M tokens a day, check before each call, and let heavy users buy credit top-ups via RevenueCat, Stripe or API instead of hitting a hard paywall.",

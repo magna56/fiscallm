@@ -170,11 +170,15 @@ return Response.json({ reply, remaining: limits?.[0]?.remaining });
 
 Python: `r = meter.check(user_id)` (`await meter.acheck(user_id)` in async code), then `r.allow`, `r.plan`, `r.limits[0].remaining`, `r.limits[0].resets_at`.
 
-- Each entry of `limits` has `period` (`day`, `month` or `total`), `unit` (`requests` or `usd`), `limit`, `used`, `remaining` and `resetsAt`. Days and months are UTC.
+- Each entry of `limits` has `period` (`day`, `month` or `total`), `unit` (`requests`, `usd` or `tokens`), `limit`, `used`, `remaining` and `resetsAt`. Days and months are UTC.
 - One tracked event counts as one AI call. If one user action makes several model calls, tell the user to limit by USD or set the number accordingly.
 - If the codebase has its own plan names (teams, promo access, no RevenueCat or Stripe), pass the plan: `meter.check(userId, { plan: "team" })` (`plan="team"` in Python).
 - Return the remaining number to the client so it can show "3 left today"; do not enforce the limit in the client.
-- Tell the user the one thing only they can do: open the app's **Limits** page in the dashboard and add a limit per plan (plan `free`, `trial`, `paid` or a product ID; a period; AI calls and/or USD). Without any limit, `check` allows every call.
+- Tell the user the one thing only they can do: open the app's **Limits** page in the dashboard and add a limit per plan (plan `free`, `trial`, `paid` or a product ID; a period; AI calls, USD and/or tokens — e.g. 1,000,000 tokens a day). Without any limit, `check` allows every call.
+
+### Credits users can buy (past a token cap)
+
+If the user wants heavy users to buy more instead of hitting a hard stop: set a token cap per plan (e.g. 1,000,000 tokens/day) and turn on credits on the dashboard **Limits & credits** page (1 credit = 1,000 tokens by default), mapping their RevenueCat consumable / Stripe one-time product to credits granted — purchases then grant automatically and refunds reverse. `check` returns `credits: { balance, tokensPerCredit, coveringOverflow }` (null when credits are off): past the cap, `allow` stays true while balance > 0 and only overflow tokens are debited at ingest. When `allow` is false with an out-of-credits reason, show the top-up offer. `meter.balance(userId)` reads the balance; `meter.grantCredits(userId, { credits, idempotencyKey })` grants for top-ups sold elsewhere (Python: `meter.balance(user_id)`, `meter.grant_credits(user_id, credits=..., idempotency_key=...)`).
 
 ## 5b. Optional: block users over budget
 

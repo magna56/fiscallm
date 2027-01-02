@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "fiscallm"
-version = "0.8.0"
+version = "0.9.0"
 description = "Make sure every user of your AI app pays for their AI: limit AI usage by plan and track AI cost per user against revenue (RevenueCat, Stripe or any billing). Zero dependencies."
 readme = "README.md"
 license = "MIT"

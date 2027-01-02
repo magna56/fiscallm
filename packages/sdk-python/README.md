@@ -102,6 +102,70 @@ if r.credits and r.credits.covering_overflow:
     show(f"Using credits: {r.credits.balance} left")
 ```
 
-OpenAI-compatible APIs work with `meter.track_openai(res, user_id=user_id, provider="groq")`.
+## Self-hosted models (vLLM, Ollama, Qwen, Llama)
+
+Running Qwen or Llama on your own GPU? There is no list price to look up, and none is needed: the tokens still count against each user's plan limit and credits, so one user cannot burn the whole GPU. vLLM and Ollama both speak the OpenAI Chat Completions shape — check first, then report the usage from the response (a dict from `response.json()`, or an SDK object):
+
+```python
+# Plan "pro_monthly" = 1,000,000 tokens/day, set on the app's Limits page.
+r = meter.check(user_id)
+if not r.allow:
+    return paywall(top_up=True, resets_at=r.limits[0].resets_at if r.limits else None)
+
+# vLLM (vllm serve Qwen/Qwen3-32B)
+resp = requests.post(
+    "http://localhost:8000/v1/chat/completions",
+    json={"model": "Qwen/Qwen3-32B", "messages": messages},
+)
+meter.track_openai_compatible(resp.json(), user_id=user_id, provider="vllm", feature="chat")
+
+# Ollama is the same call at http://localhost:11434/v1/chat/completions
+# with model "qwen3:32b" and provider="ollama". The OpenAI client works too:
+# OpenAI(base_url="http://localhost:8000/v1", api_key="none"), then pass the
+# result object instead of a dict.
+```
+
+`track_openai_compatible` reads `usage.prompt_tokens` / `completion_tokens` and `usage.prompt_tokens_details.cached_tokens`; the provider defaults to `"self-hosted"` if you do not name the runtime. The 1M tokens/day cap then shows up in `check()` as `CheckLimit(period="day", unit="tokens", limit=1000000, used=812340, remaining=187660, resets_at="…")`, and past it the user is refused — or covered by credits, if you sell them (below).
+
+If your runtime hands you the counts some other way (its own metrics, a tokenizer), report them directly. No `cost_usd` is needed; pass one only if you know your GPU cost per call:
+
+```python
+meter.track_tokens(user_id=user_id, model="qwen3-32b", input_tokens=1200, output_tokens=300, feature="chat")
+# provider defaults to "self-hosted"; add provider="ollama", cached_tokens, cost_usd, job_id as needed
+```
+
+## Wrapping Claude or Codex in your own SaaS
+
+Selling access to Claude or Codex under your own subscription? The same check/track pair caps each subscriber, so a $20 plan cannot quietly spend $200 of API:
+
+```python
+r = meter.check(user_id)            # e.g. pro = 1,000,000 tokens/day
+if not r.allow:
+    return paywall(resets_at=r.limits[0].resets_at if r.limits else None)
+
+# Claude:
+message = anthropic_client.messages.create(model="claude-sonnet-4-5", max_tokens=1024, messages=messages)
+meter.track_anthropic(message, user_id=user_id, feature="chat")
+
+# Codex / OpenAI:
+res = openai_client.responses.create(model="gpt-5-codex", input=prompt)
+meter.track_openai_compatible(res, user_id=user_id, provider="openai", feature="code")
+```
+
+## Sell plans and credits without RevenueCat or Stripe
+
+With your own checkout — Lemon Squeezy, Paddle, a bank transfer, a manual invoice — tell FiscaLLM the plan yourself when the user pays. Define the same plan names and limits on the app's Limits page (for example `free`: 50,000 tokens/day, `pro`: 1,000,000 tokens/day), then:
+
+```python
+# On payment / renewal:
+ok = meter.set_plan(user_id, "pro", expires_at=period_end)   # bool; retry if False
+# On a top-up purchase: credits cover tokens past the plan limit.
+meter.grant_credits(user_id, credits=500, bucket="purchased", idempotency_key=payment_id)
+
+# On cancellation or downgrade:
+meter.set_plan(user_id, "free")
+```
+
+After `expires_at` the plan no longer applies, so renewals just call `set_plan` again with the new end date. From then on `check()` enforces that plan's cap and `balance()` shows the credits — no RevenueCat or Stripe account involved. Async versions: `aset_plan` and `agrant_credits`.
 
 Docs: https://fiscallm.com/docs

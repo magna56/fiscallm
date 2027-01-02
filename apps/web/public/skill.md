@@ -1,11 +1,26 @@
 ---
 name: fiscallm-setup
-description: Set up FiscaLLM in this codebase, so each user's AI usage is reported, matched to their RevenueCat or Stripe subscription, and can be limited by plan. Use when the user asks to add, install, set up or connect FiscaLLM, to limit AI usage per plan or per user (free tier, message quota, paywall when the quota is used up), or to track AI cost or margin per user.
+description: Set up FiscaLLM in this codebase, so each user's AI usage is reported, matched to their RevenueCat or Stripe subscription (or to plans set manually, with no billing integration), and can be limited by plan. Use when the user asks to add, install, set up or connect FiscaLLM, to limit AI usage per plan or per user (free tier, message quota, paywall when the quota is used up), to meter a self-hosted model (Qwen, vLLM, Ollama) or a SaaS wrapper around Claude/Codex per user, to sell AI credits through their own checkout, or to track AI cost or margin per user.
 ---
 
 # Set up FiscaLLM
 
-FiscaLLM shows the AI cost of each user of a mobile subscription app next to the revenue from that user. The backend reports token usage with a small SDK; RevenueCat sends subscription events by webhook. Docs: https://fiscallm.com/docs
+FiscaLLM shows the AI cost of each user next to the revenue from that user, and limits usage by plan. It meters whatever model the product runs: a hosted API, a SaaS wrapper around Claude or Codex, or a self-hosted model (Qwen on vLLM/Ollama). The backend reports token usage with a small SDK; revenue comes from RevenueCat/Stripe webhooks, or plans are set manually with no billing integration. Docs: https://fiscallm.com/docs (any model: https://fiscallm.com/docs#any-model)
+
+## Highlights: pick your recipe (5 minutes each)
+
+Ask the user only for their `FISCALLM_KEY` (dashboard → app → Setup; app id is in the dashboard URL if needed). Everything else below you can do yourself. Pick the recipe that matches, then follow the numbered steps for detail.
+
+| Recipe | Use when | The 3 moves |
+|---|---|---|
+| **A. 1M tokens/day cap + buy credits** | Heavy users must stop or pay | `check()` before call → track usage → dashboard Limits & credits: token cap 1,000,000/day, credits on, map top-up product |
+| **B. Self-hosted Qwen/vLLM/Ollama** | Own GPU, no provider bill | `trackOpenAICompatible(res,{userId})` or `trackTokens(...)` → custom model price $/1M from GPU cost → cap/credits as A |
+| **C. Claude/Codex SaaS wrapper** | You pay Anthropic/OpenAI, users behind you | `check()` gate → `trackAnthropic`/`trackOpenAICompatible` per end-user → plan cap + credits |
+| **D. No RevenueCat/Stripe** | Own checkout / manual billing | `setPlan(userId,"pro")` on payment → `grantCredits(userId,{credits,idempotencyKey:orderId})` on top-up → `check()` enforces |
+
+Verify every recipe the same way: deploy → one AI request → Setup page "First AI event received" green → dashboard shows the user with tokens → set a tiny test cap (e.g. 1 token/day) on a test plan, confirm `check()` returns `allow:false`, grant 10 credits, confirm `allow:true` + `credits.coveringOverflow`, then restore the real cap.
+
+Common errors: `allow` always true = no limit saved for that plan (dashboard Limits) or wrong `userId` (must match billing/manual-plan id); balance not moving = credits off or top-up product not mapped (use `grantCredits` with the order id as `idempotencyKey`); cost $0 on self-hosted = no custom model price yet (tokens/cap still work); 401 = `FISCALLM_KEY` missing/wrong env; streaming usage missing = add `stream_options:{include_usage:true}` (OpenAI-compatible).
 
 Your job: add usage reporting to this codebase's backend, carry the RevenueCat app user ID through to it, and tell the user the two settings only they can make. Work through the steps in order and show the user a short plan before editing.
 
@@ -21,6 +36,7 @@ Your job: add usage reporting to this codebase's backend, carry the RevenueCat a
 Search the backend for calls to AI providers:
 
 - OpenAI and compatible APIs: `chat.completions.create`, `responses.create`, `api.openai.com`, Groq, OpenRouter, DeepSeek, Together
+- Self-hosted models: a `baseURL` pointing at vLLM (often `:8000/v1`), Ollama (`:11434/v1`) or another local server, model names like `Qwen/...` or `llama...`
 - Anthropic: `messages.create`, `messages.stream`, `api.anthropic.com`
 - Gemini: `generateContent`, `generateContentStream`, `generativelanguage.googleapis.com`
 - Anything else billed per call (images, voice, embeddings providers)
@@ -83,6 +99,12 @@ meter.trackGemini(result, { userId, feature: "chat" });
 // OpenAI-compatible APIs
 meter.trackOpenAI(res, { userId, provider: "groq" });
 
+// Self-hosted (vLLM, Ollama) and OpenAI/Codex wrappers: provider defaults to "self-hosted"
+meter.trackOpenAICompatible(res, { userId });
+
+// Counts read yourself (own serving code or logs), self-hosted by default
+meter.trackTokens({ userId, model: "Qwen/Qwen3-32B", inputTokens, outputTokens });
+
 // Priced per unit: minutes of audio, characters of speech, seconds of video, images
 meter.track({ userId, provider: "openai", model: "whisper-1", units: durationSeconds / 60, unit: "minute" });
 meter.track({ userId, provider: "openai", model: "tts-1", units: input.length, unit: "character" });
@@ -135,6 +157,19 @@ meter.trackRevenue({ id: invoice.id, userId, type: "renewal", productId, amountU
 
 Do not report payments RevenueCat already sends; they would count twice.
 
+## 4c. No billing integration? Manual plans, custom prices, own-checkout credits
+
+For a self-hosted model or a wrapper that bills elsewhere (or not yet), skip RevenueCat/Stripe entirely:
+
+```ts
+await meter.setPlan(userId, "pro");   // when the plan changes; check(userId) enforces it
+// or: POST https://fiscallm.com/api/v1/users/plan  { "userId": "...", "plan": "pro" }
+```
+
+- A self-hosted model has no list price: tell the user to set one in $/1M tokens (dashboard Settings → Model prices, or `POST /api/v1/model-prices` with `{ "provider": "self-hosted", "model": "...", "inputPerMtok": 0.28, "outputPerMtok": 0.28 }`). Derive it from GPU cost: hourly cost / sustained tokens per hour. Token caps work before a price is set; only dollar cost is zero.
+- Selling credits through their own checkout: grant from the payment webhook with `meter.grantCredits(userId, { credits: 500, idempotencyKey: orderId })` (1 credit = 1,000 tokens by default, overflow past the cap only). Python: `meter.set_plan(user_id, "pro")`, `meter.grant_credits(...)`.
+- Guides: https://fiscallm.com/guides/meter-self-hosted-llm-per-user and https://fiscallm.com/guides/saas-wrapper-claude-codex-metering
+
 ## 5. Python
 
 ```sh
@@ -148,7 +183,8 @@ meter = Meter(api_key=os.environ["FISCALLM_KEY"])  # one per process
 
 res = client.chat.completions.create(model=model, messages=messages)
 meter.track_openai(res, user_id=user_id, feature="chat")
-# also: meter.track_anthropic, meter.track_gemini,
+# also: meter.track_anthropic, meter.track_gemini, meter.track_openai_compatible (vLLM/Ollama/OpenAI/Codex),
+# meter.track_tokens(user_id=..., model=..., input_tokens=..., output_tokens=...),
 # meter.track(user_id=..., provider="openai", model="whisper-1", units=minutes, unit="minute")
 # meter.track_revenue(id=..., user_id=..., type="purchase", amount_usd=9.99)  # without RevenueCat
 ```
@@ -172,7 +208,7 @@ Python: `r = meter.check(user_id)` (`await meter.acheck(user_id)` in async code)
 
 - Each entry of `limits` has `period` (`day`, `month` or `total`), `unit` (`requests`, `usd` or `tokens`), `limit`, `used`, `remaining` and `resetsAt`. Days and months are UTC.
 - One tracked event counts as one AI call. If one user action makes several model calls, tell the user to limit by USD or set the number accordingly.
-- If the codebase has its own plan names (teams, promo access, no RevenueCat or Stripe), pass the plan: `meter.check(userId, { plan: "team" })` (`plan="team"` in Python).
+- If the codebase has its own plan names (teams, promo access, no RevenueCat or Stripe), pass the plan: `meter.check(userId, { plan: "team" })` (`plan="team"` in Python), or store it once with `meter.setPlan(userId, "team")` (section 4c).
 - Return the remaining number to the client so it can show "3 left today"; do not enforce the limit in the client.
 - Tell the user the one thing only they can do: open the app's **Limits** page in the dashboard and add a limit per plan (plan `free`, `trial`, `paid` or a product ID; a period; AI calls, USD and/or tokens — e.g. 1,000,000 tokens a day). Without any limit, `check` allows every call.
 
@@ -212,7 +248,7 @@ With the same key, `GET https://fiscallm.com/api/v1/metrics/overview`, `/users`,
 Tell the user, briefly:
 
 1. Add `FISCALLM_KEY` to the backend's environment (the ingest key from https://fiscallm.com/dashboard → their app → Setup). Never commit it.
-2. On the same Setup page, press **Connect RevenueCat** and approve access: FiscaLLM adds its webhook to their RevenueCat project and imports past subscribers. (Manual alternative: RevenueCat → Integrations → Webhooks → add the webhook URL and authorization value shown on the Setup page.)
+2. Recipe D (no RevenueCat/Stripe): skip this — `setPlan`/`grantCredits` calls you added are the integration. Otherwise, on the same Setup page, press **Connect RevenueCat** and approve access: FiscaLLM adds its webhook to their RevenueCat project and imports past subscribers. (Manual alternative: RevenueCat → Integrations → Webhooks → add the webhook URL and authorization value shown on the Setup page.)
 3. Deploy, make one AI request, and watch the Setup page: "First AI event received" turns green within seconds.
 
 List the files you changed and which call sites now report usage, and mention any AI calls you could not instrument and why.

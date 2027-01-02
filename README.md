@@ -33,6 +33,19 @@ return { reply, remaining: limits[0]?.remaining };   // "3 left today"
 
 Limits are settings on the app's **Limits** page, not code. [How to limit AI usage per plan](https://fiscallm.com/guides/ai-usage-limits-by-plan) · [reference](https://fiscallm.com/docs#plan-limits)
 
+**Meter your users, whatever model you run.** Self-hosted Qwen on vLLM/Ollama, a SaaS wrapper around Claude or Codex, or a hosted API — the metering is the same, and none of it needs RevenueCat or Stripe: set plans yourself, price your own model from GPU cost, cap each plan, and sell credits through your own checkout.
+
+```ts
+meter.trackOpenAICompatible(res, { userId });              // vLLM / Ollama / OpenAI / Codex; provider defaults to "self-hosted"
+meter.trackTokens({ userId, model, inputTokens, outputTokens });  // counts from your own code or logs
+meter.trackAnthropic(msg, { userId });                     // Claude wrapper
+await meter.setPlan(userId, "pro");                        // your own plan names, no billing integration
+await meter.grantCredits(userId, { credits: 500, idempotencyKey: orderId });  // top-up sold in your checkout
+// custom model price, $/1M tokens: dashboard Settings → Model prices, or POST /v1/model-prices
+```
+
+Guides: [meter a self-hosted LLM per user](https://fiscallm.com/guides/meter-self-hosted-llm-per-user) · [metering a SaaS wrapper around Claude or Codex](https://fiscallm.com/guides/saas-wrapper-claude-codex-metering) · [docs](https://fiscallm.com/docs#any-model)
+
 **Credits and top-ups:** cap a plan in tokens (for example 1,000,000 tokens a day per user) and sell buyable credits — 1 credit = 1,000 tokens by default, configurable — that cover overflow past the cap, so a heavy user buys more instead of hitting a hard paywall. Grant from a mapped RevenueCat consumable (`NON_RENEWING_PURCHASE`), a Stripe one-time payment, `trackRevenue` with `oneTime`, or `POST /v1/credits/grant`; `meter.check(userId)` returns the balance in `credits`. Credits cover overflow only, and a budget marked Block still wins. [Details](https://fiscallm.com/credits)
 
 **Also free, for engineering teams:** add five settings to Claude Code and its built-in OpenTelemetry export sends each model call to FiscaLLM: spend per developer and per team, budget alerts, and a warning when an agent loops. No proxy, nothing to install, prompts and code never stored. [Setup and what Anthropic already gives you](https://fiscallm.com/integrations/claude-code)
@@ -70,7 +83,7 @@ For Claude Code, the five settings above are the whole setup. For a product you 
 
    **Already tracing or using a gateway? Skip the SDK.** Point an OpenTelemetry trace exporter at `https://fiscallm.com/api/v1/otel` ([guide](https://fiscallm.com/integrations/opentelemetry), [Vercel AI SDK](https://fiscallm.com/integrations/vercel-ai-sdk)), or add one callback to your LiteLLM config ([guide](https://fiscallm.com/integrations/litellm)).
 
-3. **Connect revenue**: press **Connect RevenueCat** (one click: adds the webhook and imports past subscribers), connect [Stripe](https://fiscallm.com/stripe) (webhook, plus a 12-month history import; with a read-only key, Stripe's exact fee, any currency and lost disputes), upload a CSV from any billing system, or send payments yourself with the revenue API.
+3. **Connect revenue — or don't**: with no billing integration, set plans yourself (`meter.setPlan(userId, "pro")` / `POST /v1/users/plan`) and limits and credits still work. To join cost to revenue, press **Connect RevenueCat** (one click: adds the webhook and imports past subscribers), connect [Stripe](https://fiscallm.com/stripe) (webhook, plus a 12-month history import; with a read-only key, Stripe's exact fee, any currency and lost disputes), upload a CSV from any billing system, or send payments yourself with the revenue API.
 
 **Tracking a team's coding agents instead?** Point Claude Code's built-in OpenTelemetry export at FiscaLLM for spend per developer and team: five environment variables, no proxy, prompts never stored ([guide](https://fiscallm.com/integrations/claude-code)).
 
@@ -112,11 +125,12 @@ meter.track_openai(res, user_id=user_id, feature="chat")
 - The SDK reads **only the model name and token counts** from the response. Never prompts or answers.
 - Events are batched and sent in the background. Tracking never throws and never blocks your response.
 - Each event has a client-generated UUID, so retries cannot double count.
-- Revenue comes from RevenueCat (one-click OAuth connect, or a webhook you add by hand), or from your own code with `trackRevenue` / `track_revenue`.
+- Revenue comes from RevenueCat (one-click OAuth connect, or a webhook you add by hand), Stripe, or from your own code with `trackRevenue` / `track_revenue` — or skip revenue entirely and set plans manually.
 - Both are joined on the user ID. RevenueCat aliases are resolved, so anonymous and logged-in users merge.
 - **Budgets and alerts**: email, Slack or signed webhooks when a user goes over budget, when a paying user loses money, or when one user burns a huge number of tokens in 5 minutes (a runaway loop).
 - **Jobs** (pay-per-job apps, e.g. credits for a video render): tag AI calls with a `jobId` and report each job as pending, captured or refunded with `meter.trackJob` / `track_job`. The Jobs page shows the AI cost of refunded jobs and of jobs that never resolved, per user.
-- **Credits**: buyable token-denominated credits (1 credit = 1,000 tokens by default) cover overflow past a plan's token cap only; overflow debits the balance at ingest, and a budget marked Block still wins over credits.
+- **Credits**: buyable token-denominated credits (1 credit = 1,000 tokens by default) cover overflow past a plan's token cap only; overflow debits the balance at ingest, and a budget marked Block still wins over credits. Grant from a mapped RevenueCat/Stripe product or from your own checkout with `meter.grantCredits`.
+- **Any model**: `trackOpenAICompatible` (vLLM, Ollama, OpenAI/Codex), `trackTokens` for counts you read yourself (provider defaults to `self-hosted`), and `trackAnthropic` for Claude wrappers. Custom model prices in $/1M tokens via the dashboard or `POST /v1/model-prices`; manual plans via `meter.setPlan` / `POST /v1/users/plan`. TypeScript SDK 0.11.0+, Python 0.9.0+.
 - **Spending caps**: mark a per-user budget as Block and call `meter.check(userId)` before an AI call (TypeScript, Python). It says no once the user reaches the amount, If FiscaLLM is slow or down, a user it already refused stays refused; anyone else is allowed by default (or refused, with `checkOnError: "deny"`). An optional **local limit** counts each user's calls and tokens in your process, so a runaway loop is stopped even with no network.
 
 Cost is priced on arrival: exact `costUsd` if given, otherwise per-token (input, output, cache read and cache write priced separately) or per-unit (images, audio, video) from a price table. Unknown models are flagged as unpriced, never counted as zero.
@@ -160,6 +174,27 @@ Copy `.env.example` to `apps/web/.env.local` and `packages/shared/.env` and fill
 ```sh
 pnpm db:generate
 pnpm db:migrate
+```
+
+## Publishing packages
+
+Bump the version first, and publish only after the API deploy is live.
+
+npm (TypeScript SDK):
+
+```sh
+cd fiscallm/packages/sdk
+npm login
+npm publish --access public
+```
+
+PyPI (Python SDK):
+
+```sh
+cd ../sdk-python
+python3 -m pip install --upgrade build twine
+python3 -m build
+python3 -m twine upload dist/*
 ```
 
 ## Contributing

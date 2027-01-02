@@ -140,14 +140,50 @@ export interface TrackContext {
 export interface CheckLimit {
   /** UTC day, UTC calendar month, or a total that never resets. */
   period: "day" | "month" | "total";
-  /** "requests" counts AI calls; "usd" is AI cost. */
-  unit: "requests" | "usd";
+  /** "requests" counts AI calls; "tokens" is AI tokens; "usd" is AI cost. */
+  unit: "requests" | "tokens" | "usd";
   limit: number;
   used: number;
   /** Never below 0. Show it in your app: "3 messages left today". */
   remaining: number;
   /** When the count starts again (ISO time); null for "total". */
   resetsAt: string | null;
+}
+
+/**
+ * A user's credit balance. Credits cover overflow only: the plan limit is
+ * used first, and credits are spent on tokens past it (1 credit is 1,000
+ * tokens unless you changed it). `check()` carries this as `credits` when
+ * credits are enabled for the app, and `null` when they are not;
+ * `meter.balance(userId)` answers with `enabled: false` instead.
+ */
+export interface CreditStatus {
+  enabled: boolean;
+  /** Credits left, promo and purchased together. */
+  balance: number;
+  /** How many overflow tokens one credit covers. */
+  tokensPerCredit: number;
+  /** True when the user is past their plan limit and credits are covering it. */
+  coveringOverflow: boolean;
+  buckets: {
+    /** Credits you gave away. */
+    promo: number;
+    /** Credits the user paid for. */
+    purchased: number;
+  };
+}
+
+/** What `meter.grantCredits(userId, …)` gives the user. */
+export interface GrantCreditsOptions {
+  /** How many credits to add. */
+  credits: number;
+  /** "promo" (given away) or "purchased" (paid for). */
+  bucket?: "promo" | "purchased";
+  /**
+   * Your id for this grant, e.g. the purchase or invoice id. Retries with
+   * the same key are ignored, so a webhook redelivery cannot grant twice.
+   */
+  idempotencyKey: string;
 }
 
 /** The answer to `meter.check(userId)`. */
@@ -164,6 +200,12 @@ export interface CheckResult {
   productId?: string | null;
   /** The limits that apply to this user (set under "Limits by plan" in Settings); empty when none do. */
   limits?: CheckLimit[];
+  /**
+   * The user's credits, when credits are enabled for the app; `null` when
+   * they are not. `coveringOverflow` is true when the plan limit is used up
+   * and credits are what is letting the user through.
+   */
+  credits?: CreditStatus | null;
   /**
    * Where the answer came from: "server", "local" (the local limit),
    * "last-known" (FiscaLLM unreachable; the user was refused before) or
@@ -185,6 +227,19 @@ export interface Meter {
    * your own database knows the user's plan better than RevenueCat or Stripe.
    */
   check(userId: string, options?: { plan?: string }): Promise<CheckResult>;
+  /**
+   * The user's credit balance, to show in your app ("120 credits left").
+   * Answers with `enabled: false` when credits are not enabled for the app.
+   * Never rejects; `null` when FiscaLLM cannot be reached.
+   */
+  balance(userId: string): Promise<CreditStatus | null>;
+  /**
+   * Adds credits to a user, e.g. after they buy a top-up or redeem a promo.
+   * Answers with the new balance. Never rejects; `null` when the grant did
+   * not go through — retry with the same `idempotencyKey` and it cannot
+   * grant twice.
+   */
+  grantCredits(userId: string, options: GrantCreditsOptions): Promise<CreditStatus | null>;
   /** Queues an event. Never throws and never waits on the network. */
   track(event: TrackEvent): void;
   /** Chat Completions or Responses API result, from the SDK or `res.json()`. */
@@ -252,9 +307,40 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const count = (n: number | undefined) =>
   typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
 
+/** A credit status from the wire; null when it is not well formed. */
+function parseCreditStatus(data: unknown): CreditStatus | null {
+  if (!data || typeof data !== "object") return null;
+  const d = data as Partial<CreditStatus>;
+  const buckets = d.buckets as Partial<CreditStatus["buckets"]> | undefined;
+  if (
+    typeof d.enabled !== "boolean" ||
+    typeof d.balance !== "number" ||
+    typeof d.tokensPerCredit !== "number" ||
+    typeof d.coveringOverflow !== "boolean" ||
+    !buckets ||
+    typeof buckets.promo !== "number" ||
+    typeof buckets.purchased !== "number"
+  ) {
+    return null;
+  }
+  return {
+    enabled: d.enabled,
+    balance: d.balance,
+    tokensPerCredit: d.tokensPerCredit,
+    coveringOverflow: d.coveringOverflow,
+    buckets: { promo: buckets.promo, purchased: buckets.purchased },
+  };
+}
+
 const DISABLED_METER: Meter = {
   async check() {
     return { allow: true };
+  },
+  async balance() {
+    return null;
+  },
+  async grantCredits() {
+    return null;
   },
   track() {},
   trackOpenAI() {},
@@ -293,10 +379,18 @@ export function createMeter(options: MeterOptions): Meter {
   const checkCache = new Map<string, { value: CheckResult; plan: string | undefined; at: number }>();
   // A tracked call counts against the cached answer right away, so "3 left"
   // becomes "2 left" without waiting for the server to see the event.
-  function countCall(userId: string) {
+  function countCall(userId: string, tokens: number) {
     const hit = checkCache.get(userId);
     if (!hit?.value.limits?.length) return;
-    const limits = hit.value.limits.map((l) => (l.unit === "requests" ? { ...l, used: l.used + 1, remaining: Math.max(0, l.remaining - 1) } : l));
+    const limits = hit.value.limits.map((l) =>
+      l.unit === "requests"
+        ? { ...l, used: l.used + 1, remaining: Math.max(0, l.remaining - 1) }
+        : // Tokens only move the numbers: credits may cover the overflow,
+          // so whether the user is still allowed is the server's call.
+          l.unit === "tokens" && tokens > 0
+          ? { ...l, used: l.used + tokens, remaining: Math.max(0, l.remaining - tokens) }
+          : l,
+    );
     const reached = limits.find((l) => l.unit === "requests" && l.remaining <= 0);
     hit.value =
       reached && hit.value.allow
@@ -594,6 +688,7 @@ export function createMeter(options: MeterOptions): Meter {
           ...(typeof data.plan === "string" ? { plan: data.plan } : {}),
           ...(typeof data.productId === "string" || data.productId === null ? { productId: data.productId } : {}),
           ...(Array.isArray(data.limits) ? { limits: data.limits } : {}),
+          ...("credits" in data ? { credits: parseCreditStatus(data.credits) } : {}),
           source: "server",
         };
         if (checkCache.size >= CHECK_CACHE_MAX) checkCache.clear();
@@ -609,15 +704,63 @@ export function createMeter(options: MeterOptions): Meter {
       }
     },
 
+    async balance(userId) {
+      try {
+        if (!userId || !options.apiKey) return null;
+        const res = await fetch(`${endpoint.replace(/\/events$/, "/credits/balance")}?userId=${encodeURIComponent(String(userId))}`, {
+          headers: { authorization: `Bearer ${options.apiKey}` },
+          signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+        });
+        if (!res.ok) {
+          if (res.status === 401 || res.status === 403) warnOnce(`balance-${res.status}`, `balance() was refused (${res.status}); check the ingest key.`);
+          return null;
+        }
+        return parseCreditStatus(await res.json());
+      } catch {
+        return null;
+      }
+    },
+
+    async grantCredits(userId, grant) {
+      try {
+        if (!userId || !options.apiKey) return null;
+        if (
+          typeof grant?.credits !== "number" ||
+          !Number.isFinite(grant.credits) ||
+          grant.credits <= 0 ||
+          !grant.idempotencyKey ||
+          (grant.bucket !== undefined && grant.bucket !== "promo" && grant.bucket !== "purchased")
+        ) {
+          warnOnce("invalid-grant", 'grantCredits() needs a positive credits, an idempotencyKey, and a bucket of "promo" or "purchased"; skipped');
+          return null;
+        }
+        const res = await fetch(endpoint.replace(/\/events$/, "/credits/grant"), {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${options.apiKey}` },
+          body: JSON.stringify({
+            userId: String(userId),
+            credits: grant.credits,
+            ...(grant.bucket ? { bucket: grant.bucket } : {}),
+            idempotencyKey: String(grant.idempotencyKey),
+          }),
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+        if (!res.ok) {
+          if (res.status === 401 || res.status === 403) warnOnce(`grant-${res.status}`, `grantCredits() was refused (${res.status}); check the ingest key.`);
+          return null;
+        }
+        return parseCreditStatus(await res.json());
+      } catch {
+        return null;
+      }
+    },
+
     track(event) {
       try {
         if (event?.userId) {
-          countCall(String(event.userId));
-          noteLocal(
-            String(event.userId),
-            count(event.inputTokens) + count(event.outputTokens) + count(event.cachedTokens) + count(event.cacheWriteTokens),
-            typeof event.costUsd === "number" && event.costUsd > 0 ? event.costUsd : 0,
-          );
+          const tokens = count(event.inputTokens) + count(event.outputTokens) + count(event.cachedTokens) + count(event.cacheWriteTokens);
+          countCall(String(event.userId), tokens);
+          noteLocal(String(event.userId), tokens, typeof event.costUsd === "number" && event.costUsd > 0 ? event.costUsd : 0);
         }
         if (!options.apiKey) {
           warnOnce("no-key", "no apiKey given; events are not sent");

@@ -20,7 +20,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, AsyncIterable, AsyncIterator, Callable, Dict, Iterable, Iterator, List, Optional, Tuple, TypeVar, Union
 
-from .usage import StreamUsage, Usage, from_anthropic, from_gemini, from_openai
+from .usage import StreamUsage, Usage, from_anthropic, from_gemini, from_openai, from_openai_compatible
 
 DEFAULT_ENDPOINT = "https://fiscallm.com/api/v1/events"
 MAX_BATCH = 100
@@ -339,6 +339,45 @@ class Meter:
         except Exception:  # Metering must never break the caller.
             pass
 
+    def track_tokens(
+        self,
+        *,
+        user_id: str,
+        model: str,
+        input_tokens: Union[int, float, None],
+        output_tokens: Union[int, float, None],
+        cached_tokens: Union[int, float, None] = 0,
+        cache_write_tokens: Union[int, float, None] = 0,
+        provider: Optional[str] = "self-hosted",
+        cost_usd: Optional[float] = None,
+        feature: Optional[str] = None,
+        job_id: Optional[str] = None,
+        ts: Optional[datetime] = None,
+    ) -> None:
+        """Queues token counts for a model FiscaLLM does not price, e.g. a
+        self-hosted Qwen/Llama on your own GPU. No price is needed: the
+        tokens still count against plan limits (e.g. 1M tokens/day) and
+        credits. ``provider`` defaults to "self-hosted"; pass ``cost_usd``
+        only if you know your own per-call cost. Never raises."""
+        if self._disabled:
+            return
+        try:
+            self.track(
+                user_id=user_id,
+                provider=provider or "self-hosted",
+                model=model,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                cached_tokens=cached_tokens,
+                cache_write_tokens=cache_write_tokens,
+                cost_usd=cost_usd,
+                feature=feature,
+                job_id=job_id,
+                ts=ts,
+            )
+        except Exception:  # Metering must never break the caller.
+            pass
+
     def track_revenue(
         self,
         *,
@@ -434,6 +473,18 @@ class Meter:
         """A Chat Completions or Responses API result, from the SDK or ``r.json()``.
         Set ``provider`` for OpenAI-compatible APIs such as Groq or OpenRouter."""
         self._track_usage(self._safe(from_openai, response), "track_openai", user_id, feature, provider, model, job_id)
+
+    def track_openai_compatible(self, response: Any, *, user_id: str, feature: Optional[str] = None, provider: Optional[str] = None, model: Optional[str] = None, job_id: Optional[str] = None) -> None:
+        """An OpenAI-compatible result — vLLM, Ollama, llama.cpp, or your own
+        wrapper reselling OpenAI/Codex. Accepts a dict from
+        ``response.json()`` or an SDK object; reads ``usage.prompt_tokens`` /
+        ``completion_tokens`` and ``prompt_tokens_details.cached_tokens``.
+        ``provider`` defaults to "self-hosted"; pass it to name the runtime
+        (e.g. "ollama", "vllm", "openai"). Never raises."""
+        if self._disabled:
+            return
+        name = provider or "self-hosted"
+        self._track_usage(self._safe(lambda r: from_openai_compatible(r, name), response), "track_openai_compatible", user_id, feature, name, model, job_id)
 
     def track_anthropic(self, response: Any, *, user_id: str, feature: Optional[str] = None, model: Optional[str] = None, job_id: Optional[str] = None) -> None:
         """A Messages API result."""
@@ -608,6 +659,66 @@ class Meter:
 
         return await asyncio.get_running_loop().run_in_executor(
             None, lambda: self.grant_credits(user_id, credits=credits, bucket=bucket, idempotency_key=idempotency_key)
+        )
+
+    def set_plan(
+        self,
+        user_id: str,
+        plan: str,
+        *,
+        expires_at: Optional[Union[datetime, str]] = None,
+    ) -> bool:
+        """Puts a user on a plan you sold yourself — no RevenueCat or Stripe
+        needed. The plan's limits (set under "Limits by plan" in Settings)
+        then apply in ``check()``. Call it when they pay, upgrade or renew,
+        with ``expires_at`` (a datetime or ISO string) for when the paid
+        period ends; omit it for no expiry.
+
+        Never raises; ``True`` when FiscaLLM recorded it, ``False`` when it
+        did not go through — retry the same call.
+        """
+        if self._disabled or not user_id or not self._api_key:
+            return False
+        try:
+            name = plan.strip() if isinstance(plan, str) else ""
+            expires: Optional[str] = None
+            if isinstance(expires_at, datetime):
+                when = expires_at if expires_at.tzinfo is not None else expires_at.replace(tzinfo=timezone.utc)
+                expires = when.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+            elif isinstance(expires_at, str) and expires_at.strip():
+                expires = expires_at.strip()
+            if not name or (expires_at is not None and expires is None):
+                self._warn_once("invalid-plan", "set_plan() needs a plan name and, if given, a valid expires_at; skipped")
+                return False
+            body: Dict[str, Any] = {"userId": str(user_id), "plan": name}
+            if expires is not None:
+                body["expiresAt"] = expires
+            url = self._endpoint[: -len("/events")] + "/users/plan" if self._endpoint.endswith("/events") else self._endpoint
+            status, _raw = self._post_json(url, {"content-type": "application/json", "authorization": "Bearer " + self._api_key}, json.dumps(body).encode())
+            if not 200 <= status < 300:
+                if status in (401, 403):
+                    self._warn_once("plan-%d" % status, "set_plan() was refused (%d); check the ingest key." % status)
+                return False
+            # The plan just changed: a remembered check() answer (or refusal)
+            # for this user is stale.
+            self._check_cache.pop(str(user_id), None)
+            self._last_deny.pop(str(user_id), None)
+            return True
+        except Exception:
+            return False
+
+    async def aset_plan(
+        self,
+        user_id: str,
+        plan: str,
+        *,
+        expires_at: Optional[Union[datetime, str]] = None,
+    ) -> bool:
+        """``set_plan()`` for async code, run off the event loop."""
+        import asyncio
+
+        return await asyncio.get_running_loop().run_in_executor(
+            None, lambda: self.set_plan(user_id, plan, expires_at=expires_at)
         )
 
     def flush(self) -> None:
@@ -790,7 +901,7 @@ class Meter:
     def _send(self, batch: List[Dict[str, Any]], url: Optional[str] = None, field: str = "events") -> None:
         url = url or self._endpoint
         body = json.dumps({field: batch}).encode()
-        headers = {"content-type": "application/json", "authorization": f"Bearer {self._api_key}", "user-agent": "fiscallm-python/0.8.0"}
+        headers = {"content-type": "application/json", "authorization": f"Bearer {self._api_key}", "user-agent": "fiscallm-python/0.9.0"}
         for attempt in range(2):
             try:
                 status = self._post(url, headers, body)

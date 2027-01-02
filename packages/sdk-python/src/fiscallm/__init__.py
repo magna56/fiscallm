@@ -7,7 +7,7 @@
 """
 
 from .meter import DEFAULT_ENDPOINT, MAX_BATCH, CheckLimit, CheckResult, CreditBuckets, CreditStatus, LocalLimit, Meter
-from .usage import StreamUsage, Usage, from_anthropic, from_gemini, from_openai
+from .usage import StreamUsage, Usage, from_anthropic, from_gemini, from_openai, from_openai_compatible
 
-__all__ = ["Meter", "CheckResult", "CheckLimit", "CreditStatus", "CreditBuckets", "LocalLimit", "Usage", "StreamUsage", "from_openai", "from_anthropic", "from_gemini", "DEFAULT_ENDPOINT", "MAX_BATCH"]
-__version__ = "0.8.0"
+__all__ = ["Meter", "CheckResult", "CheckLimit", "CreditStatus", "CreditBuckets", "LocalLimit", "Usage", "StreamUsage", "from_openai", "from_openai_compatible", "from_anthropic", "from_gemini", "DEFAULT_ENDPOINT", "MAX_BATCH"]
+__version__ = "0.9.0"

@@ -93,6 +93,20 @@ def from_openai(res: Any) -> Optional[Usage]:
     return None if usage is None else _openai_usage(str(_get(res, "model") or ""), usage)
 
 
+def from_openai_compatible(res: Any, provider: str = "self-hosted") -> Optional[Usage]:
+    """An OpenAI-compatible Chat Completions result: vLLM, Ollama, llama.cpp,
+    Groq, OpenRouter, or your own wrapper around OpenAI/Codex. Accepts a dict
+    from ``response.json()`` or an SDK object. Reads ``usage.prompt_tokens`` /
+    ``completion_tokens`` (Responses API ``input_tokens`` / ``output_tokens``
+    too) and ``usage.prompt_tokens_details.cached_tokens``. The provider
+    defaults to "self-hosted", since that is the common case."""
+    usage = from_openai(res)
+    if usage is None:
+        return None
+    usage.provider = provider or "self-hosted"
+    return usage
+
+
 def from_anthropic(res: Any) -> Optional[Usage]:
     usage = _get(res, "usage")
     return None if usage is None else _anthropic_usage(str(_get(res, "model") or ""), usage)

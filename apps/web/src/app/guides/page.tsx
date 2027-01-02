@@ -10,6 +10,11 @@ export const metadata: Metadata = {
 
 const GUIDES = [
   {
+    href: "/guides/limit-ai-tokens-per-user-per-day",
+    title: "How to limit AI tokens per user per day (and sell credits past the cap)",
+    body: "Cap each plan at 1M tokens a day, check before each call, and let heavy users buy credit top-ups via RevenueCat, Stripe or API instead of hitting a hard paywall.",
+  },
+  {
     href: "/guides/refund-credits-failed-ai-generation",
     title: "Should an AI app charge credits for failed generations? A refund policy that protects margin",
     body: "Hold, capture and refund credits by job outcome, what failed jobs cost when the provider still bills them, and how to track it.",

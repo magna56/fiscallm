@@ -31,6 +31,10 @@ const FAQ: [string, string][] = [
     "Map a purchase to a credit pack: a RevenueCat NON_RENEWING_PURCHASE (consumable), a Stripe one-time payment, trackRevenue with oneTime, or grant directly with POST /v1/credits/grant. The balance is credited when the purchase lands; no separate ledger to run.",
   ],
   [
+    "Can I sell credits without RevenueCat or Stripe?",
+    "Yes. Take payment through your own checkout and grant from your payment webhook with meter.grantCredits(userId, { credits, idempotencyKey: orderId }), or POST /v1/credits/grant. Set each user's plan yourself with meter.setPlan(userId, \"pro\") or POST /v1/users/plan. This is how self-hosted-model products (Qwen on vLLM/Ollama) and Claude/Codex wrappers sell top-ups without a billing integration.",
+  ],
+  [
     "Do credits override a budget Block?",
     "No. Credits cover overflow past the token cap only. A per-user budget marked Block still wins over credits, so your hard cost ceiling stays a hard ceiling.",
   ],
@@ -113,6 +117,23 @@ const reply = await callModel(messages);`}</pre>
           metered, so the balance in <code>check()</code> is the one your paywall can quote. And a
           per-user budget marked <strong>Block still wins over credits</strong> — credits soften the plan
           cap, they do not raise your hard cost ceiling.
+        </p>
+
+        <h2 id="own-checkout">No RevenueCat or Stripe? Your own checkout works</h2>
+        <p>
+          Credits do not need a billing integration. If you run a self-hosted model (Qwen on vLLM or Ollama) or a SaaS wrapper around Claude
+          or Codex, set each user&apos;s plan yourself and grant credits from your own payment webhook:
+        </p>
+        <pre>{`await meter.setPlan(userId, "pro");   // your own plan names, no RevenueCat/Stripe
+meter.trackTokens({ userId, model, inputTokens, outputTokens });  // self-hosted
+meter.trackAnthropic(msg, { userId });                            // Claude wrapper
+
+// in your checkout webhook, once payment is confirmed:
+await meter.grantCredits(userId, { credits: 500, idempotencyKey: orderId });`}</pre>
+        <p>
+          Guides: <Link href="/guides/meter-self-hosted-llm-per-user">meter a self-hosted LLM per user</Link> (including pricing the model
+          from your GPU cost) and{" "}
+          <Link href="/guides/saas-wrapper-claude-codex-metering">metering a SaaS wrapper around Claude or Codex</Link>.
         </p>
 
         <h2 id="faq">Questions</h2>

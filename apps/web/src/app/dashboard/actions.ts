@@ -423,6 +423,82 @@ export async function grantPromoCredits(appId: string, formData: FormData) {
   redirect(`${page}?done=${encodeURIComponent(`Granted ${credits} promo credits to ${userId}.`)}`);
 }
 
+/** Sets a custom model price in $/1M tokens (self-hosted or unlisted models); same as POST /v1/model-prices. */
+export async function saveModelPrice(appId: string, formData: FormData) {
+  const app = await requireApp(appId);
+  const settings = `/dashboard/${app.id}/settings`;
+  const fail = (msg: string): never => redirect(`${settings}?error=${encodeURIComponent(msg)}#model-prices`);
+
+  const provider = String(formData.get("provider") ?? "").trim().toLowerCase() || "self-hosted";
+  const model = String(formData.get("model") ?? "").trim();
+  const input = price(formData.get("inputPerMtok"));
+  const output = price(formData.get("outputPerMtok"));
+  if (provider.length > 64) fail("Provider is too long");
+  if (!model || model.length > 128) fail("Enter the model name exactly as your backend sends it, e.g. Qwen/Qwen3-32B");
+  if (input === null || input === undefined || output === null || output === undefined) {
+    fail("Enter both the input and output price in $/1M tokens (0 is allowed)");
+  }
+  const values = { inputPerMtok: input!, outputPerMtok: output! };
+  await getDb()
+    .insert(schema.modelPriceOverrides)
+    .values({ appId: app.id, provider, model, ...values })
+    .onConflictDoUpdate({
+      target: [schema.modelPriceOverrides.appId, schema.modelPriceOverrides.provider, schema.modelPriceOverrides.model],
+      set: values,
+    });
+  redirect(`${settings}?done=${encodeURIComponent(`Priced ${model} at $${Number(input)}/$${Number(output)} per 1M tokens (input/output).`)}#model-prices`);
+}
+
+export async function deleteModelPrice(appId: string, provider: string, model: string) {
+  const app = await requireApp(appId);
+  const t = schema.modelPriceOverrides;
+  await getDb()
+    .delete(t)
+    .where(and(eq(t.appId, app.id), eq(t.provider, provider), eq(t.model, model)));
+  revalidatePath(`/dashboard/${app.id}/settings`);
+}
+
+/** Puts a user on a plan you sold yourself; same as meter.setPlan / POST /v1/users/plan. Blank plan clears it. */
+export async function saveManualPlan(appId: string, formData: FormData) {
+  const app = await requireApp(appId);
+  const page = `/dashboard/${app.id}/limits`;
+  const fail = (msg: string): never => redirect(`${page}?error=${encodeURIComponent(msg)}#manual-plans`);
+
+  const userId = String(formData.get("userId") ?? "").trim().slice(0, 256);
+  const plan = String(formData.get("plan") ?? "").trim();
+  const expiresRaw = String(formData.get("expiresAt") ?? "").trim();
+  if (!userId) fail("Enter the user ID, exactly as your backend sends it");
+  if (plan.length > 128) fail("Plan name is too long");
+  let expiresAt: Date | null = null;
+  if (expiresRaw) {
+    // A date means the end of that day, UTC.
+    expiresAt = new Date(/^\d{4}-\d{2}-\d{2}$/.test(expiresRaw) ? `${expiresRaw}T23:59:59Z` : expiresRaw);
+    if (Number.isNaN(expiresAt.getTime())) fail("Expiry must be a date, YYYY-MM-DD");
+  }
+  if (!plan) {
+    await getDb()
+      .delete(schema.manualPlans)
+      .where(and(eq(schema.manualPlans.appId, app.id), eq(schema.manualPlans.userId, userId)));
+    redirect(`${page}?done=${encodeURIComponent(`Cleared the manual plan for ${userId}.`)}#manual-plans`);
+  }
+  await getDb()
+    .insert(schema.manualPlans)
+    .values({ appId: app.id, userId, plan, expiresAt })
+    .onConflictDoUpdate({
+      target: [schema.manualPlans.appId, schema.manualPlans.userId],
+      set: { plan, expiresAt, updatedAt: new Date() },
+    });
+  redirect(`${page}?done=${encodeURIComponent(`${userId} is on ${plan}${expiresAt ? ` until ${expiresAt.toISOString().slice(0, 10)}` : ""}.`)}#manual-plans`);
+}
+
+export async function deleteManualPlan(appId: string, userId: string) {
+  const app = await requireApp(appId);
+  await getDb()
+    .delete(schema.manualPlans)
+    .where(and(eq(schema.manualPlans.appId, app.id), eq(schema.manualPlans.userId, userId)));
+  revalidatePath(`/dashboard/${app.id}/limits`);
+}
+
 /** Sends a sample alert through a rule's channels, outside the once-a-day limit. */
 export async function sendTestAlert(appId: string, ruleId: string) {
   const app = await requireApp(appId);

@@ -176,7 +176,7 @@ importers:
         version: 3.11.0
       drizzle-orm:
         specifier: ^0.45.4
-        version: 0.45.4(@electric-sql/pglite@0.6.4)(postgres@3.4.9)
+        version: 0.45.4(@electric-sql/pglite@0.6.4)(postgres@3.4.11)
       hono:
         specifier: ^4.13.17
         version: 4.13.17
@@ -209,8 +209,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/shared
       '@revenuecat/purchases-js':
-        specifier: ^1.84.1
-        version: 1.84.1
+        specifier: ^1.84.2
+        version: 1.84.2
       '@supabase/ssr':
         specifier: ^0.12.7
         version: 0.12.7(@supabase/supabase-js@2.121.0)
@@ -222,7 +222,7 @@ importers:
         version: 2.0.1(next@16.5.3(@babel/core@7.29.7(supports-color@7.2.0))(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)
       drizzle-orm:
         specifier: ^0.45.4
-        version: 0.45.4(@electric-sql/pglite@0.6.4)(postgres@3.4.9)
+        version: 0.45.4(@electric-sql/pglite@0.6.4)(postgres@3.4.11)
       fiscallm:
         specifier: ^0.1.1
         version: 0.1.1
@@ -280,10 +280,10 @@ importers:
     dependencies:
       drizzle-orm:
         specifier: ^0.45.4
-        version: 0.45.4(@electric-sql/pglite@0.6.4)(postgres@3.4.9)
+        version: 0.45.4(@electric-sql/pglite@0.6.4)(postgres@3.4.11)
       postgres:
-        specifier: ^3.4.9
-        version: 3.4.9
+        specifier: ^3.4.11
+        version: 3.4.11
     devDependencies:
       '@electric-sql/pglite':
         specifier: ^0.6.4
@@ -1257,8 +1257,8 @@ packages:
       react-redux:
         optional: true
 
-  '@revenuecat/purchases-js@1.84.1':
-    resolution: {integrity: sha512-9tleRg/PbPaT07IlhWOYOW05DZXNedj39D4PCj+9mor8fTe+5lQ2wOHVt+TSiR13yV2jgNkrN99HQlxGT6KvNg==}
+  '@revenuecat/purchases-js@1.84.2':
+    resolution: {integrity: sha512-7tKuCmReW7VWAOQ9YODQLa6knezdInV4df61w3QNxPFksix4KLlTlQZ0XFPut/0aHSDRU4PYp7ec3ZWBRgED5Q==}
 
   '@rolldown/binding-android-arm-eabi@1.2.14':
     resolution: {integrity: sha512-aWR+XKH9+rW7m5fWq/5360J3mHycrx/o6xZM2DQFdJnTMdyP7/WzxPjhtLbVWdKo2y612/4U1bWqb3HQhiF7vg==}
@@ -3017,8 +3017,8 @@ packages:
     resolution: {integrity: sha512-zkd+e9S1AQHhmaBKye9zlFHWjOwVgqXl1q3ECYy8561K7qxR2cREf/STLskulBFd78k6AOFeA+ff1TtEzk9bAA==}
     engines: {node: ^10 || ^12 || >=14}
 
-  postgres@3.4.9:
-    resolution: {integrity: sha512-GD3qdB0x1z9xgFI6cdRD6xu2Sp2WCOEoe3mtnyB5Ee0XrrL5Pe+e4CCnJrRMnL1zYtRDZmQQVbvOttLnKDLnaw==}
+  postgres@3.4.11:
+    resolution: {integrity: sha512-Nq+91BoO4YpEuINyPO+Vq61gyZSqLnhYxxlmTM4yFnJNljC8awbwLlIfUyWlLFLb05Vkx3pPfv6FSvCu/CA2CA==}
     engines: {node: '>=12'}
 
   prelude-ls@1.2.1:
@@ -4179,7 +4179,7 @@ snapshots:
       react: 19.3.1
       react-redux: 9.3.0(@types/react@19.3.4)(react@19.3.1)(redux@5.0.1)
 
-  '@revenuecat/purchases-js@1.84.1': {}
+  '@revenuecat/purchases-js@1.84.2': {}
 
   '@rolldown/binding-android-arm-eabi@1.2.14':
     optional: true
@@ -4873,10 +4873,10 @@ snapshots:
       esbuild: 0.25.12
       tsx: 4.23.16
 
-  drizzle-orm@0.45.4(@electric-sql/pglite@0.6.4)(postgres@3.4.9):
+  drizzle-orm@0.45.4(@electric-sql/pglite@0.6.4)(postgres@3.4.11):
     optionalDependencies:
       '@electric-sql/pglite': 0.6.4
-      postgres: 3.4.9
+      postgres: 3.4.11
 
   dunder-proto@1.0.1:
     dependencies:
@@ -5920,7 +5920,7 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.2.2
 
-  postgres@3.4.9: {}
+  postgres@3.4.11: {}
 
   prelude-ls@1.2.1: {}
 

@@ -82,7 +82,7 @@ export const COMPETITORS: Competitor[] = [
     revenue: "RevenueCat sync on paid plans; Stripe listed as coming soon",
     stripe: "Coming soon, per its FAQ",
     strengths: ["Credit balances with promo credits and purchased top-ups", "Per-plan AI allowances in dollars or credits", "Pre-call blocking through its SDK"],
-    pickThemIf: "you want a hosted credit-balance ledger with top-ups today and are happy to pay $49 a month for revenue sync. FiscaLLM is free, MIT and self-hostable, with RevenueCat and Stripe revenue included.",
+    pickThemIf: "you want a hosted-only credit ledger with promo credits and are happy to pay $49 a month for revenue sync. FiscaLLM also ships token caps with buyable credit top-ups for overflow, free, MIT and self-hostable, with RevenueCat and Stripe revenue included.",
     checked: "2026-12-29",
   },
   {

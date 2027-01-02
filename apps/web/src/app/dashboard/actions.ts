@@ -3,6 +3,7 @@
 import { generateIngestKey, generateWebhookSecret, hashKey, openSecret, schema, sealSecret } from "@fiscallm/shared";
 import { ALERT_KINDS, type AlertKind, PLAN_PERIODS, type PlanPeriod } from "@fiscallm/shared/schema";
 import { PLAN_STATES } from "@fiscallm/shared/plan-limits";
+import { grantCredits } from "@fiscallm/shared/credits";
 import { describeAlert, isSlackWebhook, signWebhook, slackPayload, webhookPayload } from "@fiscallm/shared/alerts";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -340,10 +341,12 @@ export async function savePlanLimit(appId: string, formData: FormData) {
   };
   const maxRequests = amount("maxRequests");
   const maxCostUsd = amount("maxCostUsd");
-  if (maxRequests === null && maxCostUsd === null) fail("Enter a number of AI calls, an amount in USD, or both");
+  const maxTokens = amount("maxTokens");
+  if (maxRequests === null && maxCostUsd === null && maxTokens === null) fail("Enter AI calls, USD, tokens, or a mix");
   if (maxRequests !== null && (!Number.isInteger(maxRequests) || maxRequests > 2_000_000_000)) fail("AI calls must be a whole number");
+  if (maxTokens !== null && !Number.isInteger(maxTokens)) fail("Tokens must be a whole number");
 
-  const values = { maxRequests, maxCostUsd: maxCostUsd === null ? null : String(maxCostUsd) };
+  const values = { maxRequests, maxCostUsd: maxCostUsd === null ? null : String(maxCostUsd), maxTokens };
   await getDb()
     .insert(schema.planLimits)
     .values({ appId: app.id, plan, period, ...values })
@@ -357,6 +360,67 @@ export async function deletePlanLimit(appId: string, limitId: string) {
     .delete(schema.planLimits)
     .where(and(eq(schema.planLimits.id, limitId), eq(schema.planLimits.appId, app.id)));
   revalidatePath(`/dashboard/${app.id}/limits`);
+}
+
+/** Turns buyable credits on/off and sets what one credit buys. */
+export async function saveCreditSettings(appId: string, formData: FormData) {
+  const app = await requireApp(appId);
+  const page = `/dashboard/${app.id}/limits`;
+  if (formData.get("enabled") !== "on") {
+    await getDb().delete(schema.creditSettings).where(eq(schema.creditSettings.appId, app.id));
+    redirect(`${page}?done=${encodeURIComponent("Credits are off. Balances are kept if you turn them back on.")}`);
+  }
+  const tokensPerCredit = Math.floor(Number(formData.get("tokensPerCredit") ?? 1000));
+  if (!Number.isFinite(tokensPerCredit) || tokensPerCredit < 1 || tokensPerCredit > 1_000_000) {
+    redirect(`${page}?error=${encodeURIComponent("Tokens per credit must be a whole number from 1 to 1,000,000")}`);
+  }
+  const values = { tokensPerCredit, overflow: formData.get("overflow") === "on" };
+  await getDb()
+    .insert(schema.creditSettings)
+    .values({ appId: app.id, ...values })
+    .onConflictDoUpdate({ target: schema.creditSettings.appId, set: values });
+  redirect(`${page}?done=${encodeURIComponent(`Credits on: 1 credit = ${tokensPerCredit.toLocaleString("en-US")} tokens of overflow.`)}`);
+}
+
+/** Maps a top-up product (RevenueCat consumable / Stripe one-time) to credits. */
+export async function saveCreditProduct(appId: string, formData: FormData) {
+  const app = await requireApp(appId);
+  const page = `/dashboard/${app.id}/limits`;
+  const productId = String(formData.get("productId") ?? "").trim().slice(0, 200);
+  const credits = Number(formData.get("credits") ?? 0);
+  if (!productId || !Number.isFinite(credits) || credits <= 0) {
+    redirect(`${page}?error=${encodeURIComponent("Enter a product ID and how many credits it grants")}`);
+  }
+  await getDb()
+    .insert(schema.creditProducts)
+    .values({ appId: app.id, productId, credits: String(credits) })
+    .onConflictDoUpdate({ target: [schema.creditProducts.appId, schema.creditProducts.productId], set: { credits: String(credits) } });
+  redirect(`${page}?done=${encodeURIComponent(`Buying ${productId} now grants ${credits} credits.`)}`);
+}
+
+export async function deleteCreditProduct(appId: string, productRowId: string) {
+  const app = await requireApp(appId);
+  await getDb()
+    .delete(schema.creditProducts)
+    .where(and(eq(schema.creditProducts.id, productRowId), eq(schema.creditProducts.appId, app.id)));
+  revalidatePath(`/dashboard/${app.id}/limits`);
+}
+
+/** Manual promo grant from the dashboard. */
+export async function grantPromoCredits(appId: string, formData: FormData) {
+  const app = await requireApp(appId);
+  const page = `/dashboard/${app.id}/limits`;
+  const userId = String(formData.get("userId") ?? "").trim().slice(0, 256);
+  const credits = Number(formData.get("credits") ?? 0);
+  if (!userId || !Number.isFinite(credits) || credits <= 0) {
+    redirect(`${page}?error=${encodeURIComponent("Enter a user ID and how many promo credits to grant")}`);
+  }
+  await grantCredits(metricsDb(), app.id, userId, credits, {
+    bucket: "promo",
+    reason: "promo",
+    sourceId: `dashboard:${crypto.randomUUID()}`,
+  });
+  redirect(`${page}?done=${encodeURIComponent(`Granted ${credits} promo credits to ${userId}.`)}`);
 }
 
 /** Sends a sample alert through a rule's channels, outside the once-a-day limit. */

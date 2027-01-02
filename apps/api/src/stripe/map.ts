@@ -40,6 +40,8 @@ export interface MapContext {
   settle?(ref: { invoice?: Rec; chargeId?: string }): Promise<Settlement | null>;
   /** The user of an already stored payment for this charge. */
   userForCharge?(chargeId: string): Promise<string | null>;
+  /** The product of an already stored payment for this charge (top-up refunds). */
+  productForCharge?(chargeId: string): Promise<string | null>;
   /** Reads a charge's customer from Stripe; only with a key. */
   customerOfCharge?(chargeId: string): Promise<{ customer?: string; metadata: Rec }>;
 }
@@ -199,7 +201,7 @@ export async function mapStripeEvent(event: StripeEvent, ctx: MapContext): Promi
       // The refund returns the money the customer paid; the fee is not returned,
       // and the tax portion is not known here, so the whole amount comes off.
       return finish(
-        { id, userId, type: "refund", amountUsd: delta, taxPct: 0, feePct: 0, environment, ts: eventTs },
+        { id, userId, type: "refund", productId: (await ctx.productForCharge?.(chargeId)) ?? undefined, amountUsd: delta, taxPct: 0, feePct: 0, environment, ts: eventTs },
         { stripeCustomer: customer, stripeCharge: chargeId, stripeRefundCents: refundedUnits },
       );
     }
@@ -223,7 +225,7 @@ export async function mapStripeEvent(event: StripeEvent, ctx: MapContext): Promi
       const delta = round2(units * usdPerUnit - (await ctx.refundedSoFar(chargeId)));
       if (delta <= 0) return ignored("already counted");
       return finish(
-        { id, userId, type: "refund", amountUsd: delta, taxPct: 0, feePct: 0, environment, ts: eventTs },
+        { id, userId, type: "refund", productId: (await ctx.productForCharge?.(chargeId)) ?? undefined, amountUsd: delta, taxPct: 0, feePct: 0, environment, ts: eventTs },
         { stripeCharge: chargeId, stripeDispute: str(obj.id) },
       );
     }

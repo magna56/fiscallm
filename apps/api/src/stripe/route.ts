@@ -26,6 +26,14 @@ export function stripeContext(db: AnyDb, appId: string, req?: StripeRequest): Ma
         .limit(1);
       return row?.u ?? null;
     },
+    async productForCharge(chargeId) {
+      const [row] = await db
+        .select({ p: e.productId })
+        .from(e)
+        .where(and(eq(e.appId, appId), sql`${e.raw}->>'stripeCharge' = ${chargeId}`, sql`${e.priceUsd} > 0`))
+        .limit(1);
+      return row?.p ?? null;
+    },
     async knownUser(customerId) {
       const [row] = await db
         .select({ u: e.appUserId })

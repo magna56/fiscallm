@@ -13,6 +13,8 @@ import { stripeRoute } from "./stripe/route";
 import { stripeImportRoute } from "./stripe/import";
 import { checkRoute } from "./check/route";
 import { creditsRoute } from "./credits/route";
+import { modelPricesRoute } from "./model-prices/route";
+import { usersRoute } from "./users/route";
 import { jobsRoute } from "./jobs/route";
 import { otelRoute } from "./otel/route";
 import { litellmRoute } from "./litellm/route";
@@ -29,6 +31,10 @@ app.route("/v1/events", eventsRoute(getDb));
 app.route("/v1/revenue", revenueRoute(getDb));
 app.route("/v1/check", checkRoute(getDb));
 app.route("/v1/credits", creditsRoute(getDb));
+// Custom model pricing and manual plan assignment, for self-hosted models
+// and subscriptions kept outside RevenueCat/Stripe.
+app.route("/v1/model-prices", modelPricesRoute(getDb));
+app.route("/v1/users", usersRoute(getDb));
 app.route("/v1/jobs", jobsRoute(getDb));
 // Usage from tools people already run, with no FiscaLLM SDK.
 app.route("/v1/otel", otelRoute(getDb));

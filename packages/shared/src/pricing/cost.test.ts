@@ -113,6 +113,27 @@ describe("cost with overrides", () => {
     expect(cost(usage, prices, o)).toEqual({ costUsd: 12, source: "table" });
   });
 
+  it("falls back to a custom price set under any provider, exact provider first", () => {
+    const custom: PriceOverride[] = [
+      { provider: "self-hosted", model: "gpt-x", effectiveFrom: "1970-01-01", rates: { input: 1, output: 1 }, priority: 1 },
+      { provider: "*", model: "gpt-x", effectiveFrom: "1970-01-01", rates: { input: 1, output: 1 }, priority: 1 },
+      { provider: "openai", model: "gpt-x", effectiveFrom: "1970-01-01", rates: { input: 3, output: 3 }, priority: 1 },
+    ];
+    // Event provider has its own custom price: it wins over the table ($12)
+    // and over the any-provider fallback.
+    expect(cost(usage, prices, custom)).toEqual({ costUsd: 6, source: "override" });
+    // No exact-provider row: the model priced under "self-hosted" applies.
+    expect(cost({ ...usage, provider: "ollama" }, prices, custom.slice(0, 2))).toEqual({ costUsd: 2, source: "override" });
+  });
+
+  it("lets a custom price win over a negotiated discount for the same model", () => {
+    const o: PriceOverride[] = [
+      { provider: "openai", model: "gpt-x", effectiveFrom: "2026-01-01", discountPct: 50 },
+      { provider: "*", model: "gpt-x", effectiveFrom: "1970-01-01", rates: { input: 1, output: 1 }, priority: 1 },
+    ];
+    expect(cost(usage, prices, o)).toEqual({ costUsd: 2, source: "override" });
+  });
+
   it("discounts the long context rates too", () => {
     const o: PriceOverride[] = [{ provider: "anthropic", model: "*", effectiveFrom: "2024-01-01", discountPct: 50 }];
     const c = cost({ provider: "anthropic", model: "claude-y", at, inputTokens: 200_000, outputTokens: 0 }, prices, o);

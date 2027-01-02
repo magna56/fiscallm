@@ -8,7 +8,7 @@ import { Table } from "@/components/table";
 import { Button, Card, Code, Input, Notice, PageHeader, usd } from "@/components/ui";
 import { requireApp } from "@/lib/auth";
 import { getDb, metricsDb } from "@/lib/db";
-import { deleteCreditProduct, deletePlanLimit, grantPromoCredits, saveCreditProduct, saveCreditSettings, savePlanLimit } from "../../actions";
+import { deleteCreditProduct, deleteManualPlan, deletePlanLimit, grantPromoCredits, saveCreditProduct, saveCreditSettings, saveManualPlan, savePlanLimit } from "../../actions";
 import { DryRun } from "./dry-run";
 
 export default function LimitsPage(props: PageProps<"/dashboard/[appId]/limits">) {
@@ -65,6 +65,12 @@ async function Limits({ params, searchParams }: PageProps<"/dashboard/[appId]/li
   const balanceRows = [...balanceByUser.entries()]
     .map(([userId, balance]) => ({ userId, balance }))
     .sort((a, b) => a.balance - b.balance);
+  const manualPlans = await getDb()
+    .select()
+    .from(schema.manualPlans)
+    .where(eq(schema.manualPlans.appId, app.id))
+    .orderBy(asc(schema.manualPlans.userId))
+    .limit(200);
   const freeHits = hits.filter((h) => h.plan === "free").length;
 
   return (
@@ -76,8 +82,9 @@ async function Limits({ params, searchParams }: PageProps<"/dashboard/[appId]/li
       <Card title="Limits by plan">
         <div className="flex flex-col gap-4 text-sm">
           <p className="text-foreground/70">
-            Give free, trial and paying users their own AI allowance. FiscaLLM knows each user&apos;s plan from RevenueCat or Stripe, counts their AI
-            calls, cost and tokens, and tells your backend whether to allow the next call and how much is left.
+            Give free, trial and paying users their own AI allowance. FiscaLLM knows each user&apos;s plan from RevenueCat or Stripe — or from
+            you, with <Code>meter.setPlan(userId, &quot;pro&quot;)</Code> / <Code>POST /api/v1/users/plan</Code>, no billing integration
+            needed — counts their AI calls, cost and tokens, and tells your backend whether to allow the next call and how much is left.
           </p>
 
           {rules.length > 0 && (
@@ -198,6 +205,38 @@ async function Limits({ params, searchParams }: PageProps<"/dashboard/[appId]/li
         </div>
       </Card>
 
+      <Card title="Manual plans (no RevenueCat or Stripe)">
+        <div id="manual-plans" className="flex flex-col gap-4 text-sm">
+          <p className="text-foreground/70">
+            Put a user on a plan you sold yourself — a self-hosted-model product, a Claude/Codex wrapper, a comp.{" "}
+            <Code>check()</Code> enforces that plan&apos;s limits above until the expiry (none = no expiry). Same thing from your backend:{" "}
+            <Code>meter.setPlan(userId, &quot;pro&quot;)</Code> or <Code>POST /api/v1/users/plan</Code>; leave the plan blank here to clear
+            it. Use the user ID exactly as your backend sends it with usage.
+          </p>
+          {manualPlans.length > 0 && (
+            <ul className="divide-y divide-foreground/10 rounded border border-foreground/10">
+              {manualPlans.map((r) => (
+                <li key={r.userId} className="flex flex-wrap items-center gap-3 px-3 py-2">
+                  <span className="flex-1">
+                    <span className="font-mono text-xs">{r.userId}</span> is on <Code>{r.plan}</Code>
+                    {r.expiresAt ? ` until ${r.expiresAt.toISOString().slice(0, 10)}` : ""}
+                  </span>
+                  <form action={deleteManualPlan.bind(null, app.id, r.userId)}>
+                    <button className="text-xs text-red-600 underline">Clear</button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          )}
+          <form action={saveManualPlan.bind(null, app.id)} className="grid gap-2 sm:grid-cols-[1fr_160px_160px_auto]">
+            <Input name="userId" required placeholder="User ID" />
+            <Input name="plan" placeholder="Plan, e.g. pro (blank clears)" />
+            <Input name="expiresAt" placeholder="Expires YYYY-MM-DD (optional)" />
+            <Button type="submit">Set plan</Button>
+          </form>
+        </div>
+      </Card>
+
       <DryRun appId={app.id} rules={rules} params={sp} />
 
       <Card title="Use it in your backend">
@@ -216,8 +255,14 @@ meter.trackOpenAI(reply, { userId });                                   // count
 return { reply, remaining: limits[0]?.remaining };                      // "3 left today"`}</code>
           </pre>
           <p className="text-foreground/70">
-            No RevenueCat or Stripe connected? Pass the plan yourself: <Code>meter.check(userId, {"{ plan: \"pro\" }"})</Code> and set a limit for{" "}
-            <Code>pro</Code> above. More in the{" "}
+            No RevenueCat or Stripe connected? Set the plan yourself once with <Code>meter.setPlan(userId, &quot;pro&quot;)</Code> (or{" "}
+            <Code>POST /api/v1/users/plan</Code>), or pass it per check: <Code>meter.check(userId, {"{ plan: \"pro\" }"})</Code> — and set a
+            limit for <Code>pro</Code> above. Metering a self-hosted model or a Claude/Codex wrapper? Track with{" "}
+            <Code>meter.trackTokens({"{"} userId, model, inputTokens, outputTokens {"}"})</Code>,{" "}
+            <Code>meter.trackOpenAICompatible(res, {"{ userId }"})</Code> (vLLM/Ollama/OpenAI/Codex) or{" "}
+            <Code>meter.trackAnthropic(msg, {"{ userId }"})</Code> (Claude), price your own model in Settings → Model prices, and grant
+            credits from your own checkout with <Code>meter.grantCredits(userId, {"{ credits, idempotencyKey: orderId }"})</Code>. More in
+            the{" "}
             <Link href="/docs#plan-limits" className="underline">
               docs
             </Link>

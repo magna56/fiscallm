@@ -1,4 +1,6 @@
 import { schema } from "@fiscallm/shared";
+import { grantTopUp, refundTopUp } from "@fiscallm/shared/credits";
+import type { MetricsDb } from "@fiscallm/shared/metrics";
 import { and, eq, inArray, or } from "drizzle-orm";
 import type { AnyDb } from "../ingest/db";
 import type { WebhookEvent } from "./payload";
@@ -79,6 +81,13 @@ export async function handleWebhook(
       const ids = [canonical, e.app_user_id, ...(e.aliases ?? [])].filter((x): x is string => !!x);
       await setAlias(tx, app.id, ids, canonical);
       affected.add(canonical);
+      // A mapped consumable top-up grants credits; its refund reverses them.
+      const mdb = tx as unknown as MetricsDb;
+      if (e.type === "NON_RENEWING_PURCHASE") {
+        await grantTopUp(mdb, app.id, canonical, e.product_id ?? null, `rc:${e.id}`);
+      } else if (e.type === "CANCELLATION" && price !== null && price < 0) {
+        await refundTopUp(mdb, app.id, canonical, e.product_id ?? null, `rc:${e.id}`);
+      }
     }
 
     for (const user of affected) await recompute(tx, app, user, now);

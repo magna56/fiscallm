@@ -540,5 +540,159 @@ class CreditsTest(unittest.TestCase):
         self.assertEqual(asyncio.run(m.agrant_credits("u", credits=5, idempotency_key="x")), STATUS_OBJ)
 
 
+class TrackTokensTest(unittest.TestCase):
+    def test_sends_a_normal_event_for_an_unpriced_self_hosted_model(self):
+        rec = Recorder()
+        m = meter(rec)
+        m.track_tokens(user_id="u1", model="qwen3-32b", input_tokens=1200, output_tokens=300, cached_tokens=200, feature="chat")
+        m.flush()
+        e = rec.events[0]
+        self.assertEqual(rec.calls[0][0], "https://fiscallm.com/api/v1/events")
+        self.assertEqual(
+            (e["userId"], e["provider"], e["model"], e["inputTokens"], e["outputTokens"], e["cachedTokens"], e["cacheWriteTokens"], e["feature"]),
+            ("u1", "self-hosted", "qwen3-32b", 1200, 300, 200, 0, "chat"),
+        )
+        self.assertNotIn("costUsd", e)
+
+    def test_keeps_an_explicit_provider_cost_and_job_id(self):
+        rec = Recorder()
+        m = meter(rec)
+        m.track_tokens(user_id="u", model="llama-3.3-70b", input_tokens=10, output_tokens=5, cache_write_tokens=2, provider="ollama", cost_usd=0.001, job_id="job-1")
+        m.flush()
+        e = rec.events[0]
+        self.assertEqual((e["provider"], e["costUsd"], e["cacheWriteTokens"], e["jobId"]), ("ollama", 0.001, 2, "job-1"))
+
+    def test_never_raises_and_disabled_sends_nothing(self):
+        rec = Recorder()
+        m = meter(rec)
+        m.track_tokens(user_id="u", model="m", input_tokens=None, output_tokens=-1)
+        off = Meter(api_key="k", flush_interval=60, _post=rec, disabled=True)
+        off.track_tokens(user_id="u", model="qwen3-32b", input_tokens=1, output_tokens=1)
+        off.track_openai_compatible({"model": "qwen3-32b", "usage": {"prompt_tokens": 1, "completion_tokens": 1}}, user_id="u")
+        m.flush()
+        self.assertEqual(len(rec.events), 1)
+        self.assertEqual((rec.events[0]["inputTokens"], rec.events[0]["outputTokens"]), (0, 0))
+
+
+class TrackOpenAICompatibleTest(unittest.TestCase):
+    VLLM = {
+        "object": "chat.completion",
+        "model": "Qwen/Qwen3-32B",
+        "usage": {"prompt_tokens": 1000, "completion_tokens": 200, "total_tokens": 1200, "prompt_tokens_details": {"cached_tokens": 300}},
+    }
+
+    def test_dict_extraction_defaults_provider_to_self_hosted(self):
+        rec = Recorder()
+        m = meter(rec)
+        m.track_openai_compatible(self.VLLM, user_id="u1", feature="chat")
+        m.flush()
+        e = rec.events[0]
+        self.assertEqual(
+            (e["userId"], e["feature"], e["provider"], e["model"], e["inputTokens"], e["cachedTokens"], e["outputTokens"]),
+            ("u1", "chat", "self-hosted", "Qwen/Qwen3-32B", 700, 300, 200),
+        )
+
+    def test_object_extraction_and_named_provider(self):
+        rec = Recorder()
+        m = meter(rec)
+        res = NS(model="llama3.1:8b", usage=NS(prompt_tokens=100, completion_tokens=20, prompt_tokens_details=NS(cached_tokens=40)))
+        m.track_openai_compatible(res, user_id="u", provider="ollama")
+        # Responses API shape, e.g. a Codex/OpenAI wrapper.
+        m.track_openai_compatible(
+            {"model": "gpt-5-codex", "usage": {"input_tokens": 500, "input_tokens_details": {"cached_tokens": 100}, "output_tokens": 80}},
+            user_id="u",
+            provider="openai",
+        )
+        m.flush()
+        self.assertEqual((rec.events[0]["provider"], rec.events[0]["inputTokens"], rec.events[0]["cachedTokens"]), ("ollama", 60, 40))
+        self.assertEqual((rec.events[1]["provider"], rec.events[1]["inputTokens"], rec.events[1]["outputTokens"]), ("openai", 400, 80))
+
+    def test_missing_usage_is_skipped_with_one_warning(self):
+        rec = Recorder()
+        m = meter(rec)
+        with self.assertLogs("fiscallm", "WARNING") as logs:
+            m.track_openai_compatible({"model": "qwen3-32b"}, user_id="u")
+            m.track_openai_compatible(None, user_id="u")
+        m.flush()
+        self.assertEqual(rec.events, [])
+        self.assertEqual(len(logs.output), 1)
+
+    def test_from_openai_compatible_is_exported(self):
+        from fiscallm import from_openai_compatible
+
+        u = from_openai_compatible(self.VLLM)
+        self.assertEqual((u.provider, u.model, u.input_tokens, u.output_tokens, u.cached_tokens), ("self-hosted", "Qwen/Qwen3-32B", 700, 200, 300))
+        self.assertEqual(from_openai_compatible(self.VLLM, "vllm").provider, "vllm")
+        self.assertIsNone(from_openai_compatible({"model": "x"}))
+
+
+class SetPlanTest(unittest.TestCase):
+    def make(self, *answers, **kw):
+        post_json, get_json, calls = CreditsTest.server(*answers)
+        m = Meter(api_key="k", flush_interval=60, _post=Recorder(), _post_json=post_json, _get_json=get_json, **kw)
+        return m, calls
+
+    def test_posts_the_plan_and_returns_true(self):
+        m, calls = self.make((200, b'{"ok": true}'))
+        self.assertTrue(m.set_plan("u1", "pro"))
+        url, headers, body = calls[0]
+        self.assertEqual(url, "https://fiscallm.com/api/v1/users/plan")
+        self.assertEqual(headers["authorization"], "Bearer k")
+        self.assertEqual(body, {"userId": "u1", "plan": "pro"})
+
+    def test_expires_at_from_datetime_or_string_and_plan_is_trimmed(self):
+        from datetime import datetime, timezone
+
+        m, calls = self.make((200, b"{}"), (201, b"{}"))
+        self.assertTrue(m.set_plan("u", " pro ", expires_at=datetime(2027, 2, 1, tzinfo=timezone.utc)))
+        self.assertTrue(m.set_plan("u", "pro", expires_at="2027-03-01T00:00:00.000Z"))
+        self.assertEqual(calls[0][2], {"userId": "u", "plan": "pro", "expiresAt": "2027-02-01T00:00:00Z"})
+        self.assertEqual(calls[1][2], {"userId": "u", "plan": "pro", "expiresAt": "2027-03-01T00:00:00.000Z"})
+
+    def test_returns_false_on_failure_so_the_caller_can_retry(self):
+        m, _ = self.make((500, b""), OSError("network"), (401, b""))
+        with self.assertLogs("fiscallm", "WARNING") as logs:
+            self.assertFalse(m.set_plan("u", "pro"))
+            self.assertFalse(m.set_plan("u", "pro"))
+            self.assertFalse(m.set_plan("u", "pro"))
+        self.assertEqual(len(logs.output), 1)
+
+    def test_invalid_plans_make_no_call(self):
+        m, calls = self.make()
+        with self.assertLogs("fiscallm", "WARNING"):
+            self.assertFalse(m.set_plan("u", ""))
+            self.assertFalse(m.set_plan("u", "  "))
+            self.assertFalse(m.set_plan("u", "pro", expires_at=12345))
+        self.assertFalse(m.set_plan("", "pro"))
+        self.assertEqual(calls, [])
+
+    def test_no_key_or_disabled_makes_no_call(self):
+        post_json, get_json, calls = CreditsTest.server()
+        self.assertFalse(Meter(api_key=None, _post=Recorder(), _post_json=post_json, _get_json=get_json).set_plan("u", "pro"))
+        m, calls2 = self.make(disabled=True)
+        self.assertFalse(m.set_plan("u", "pro"))
+        self.assertEqual((calls, calls2), ([], []))
+
+    def test_drops_the_remembered_check_answer(self):
+        denied = {"allow": False, "plan": "free", "reason": "free plan limit reached", "limits": []}
+        allowed = {"allow": True, "plan": "pro", "limits": [{"period": "day", "unit": "tokens", "limit": 1_000_000, "used": 0, "remaining": 1_000_000, "resetsAt": None}]}
+        m, calls = self.make(
+            (200, json.dumps(denied).encode()),
+            (200, b'{"ok": true}'),
+            (200, json.dumps(allowed).encode()),
+        )
+        self.assertFalse(m.check("u").allow)
+        self.assertTrue(m.set_plan("u", "pro"))
+        after = m.check("u")
+        self.assertTrue(after.allow)
+        self.assertEqual(after.plan, "pro")
+        self.assertEqual(len(calls), 3)
+
+    def test_async_version(self):
+        m, calls = self.make((200, b'{"ok": true}'))
+        self.assertTrue(asyncio.run(m.aset_plan("u", "pro")))
+        self.assertEqual(calls[0][2], {"userId": "u", "plan": "pro"})
+
+
 if __name__ == "__main__":
     unittest.main()

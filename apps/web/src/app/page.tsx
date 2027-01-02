@@ -40,6 +40,7 @@ const JSON_LD = {
         "RevenueCat and Stripe revenue join, net of store cut and refunds",
         "Per-plan AI limits enforced with meter.check() before each call",
         "Buyable token credits that cover overflow past the plan cap",
+        "Meter self-hosted models (Qwen on vLLM or Ollama) and Claude/Codex wrappers per user, with custom model prices and manual plans — no RevenueCat or Stripe needed",
         "Margin per user, plan and trial",
         "Budget alerts by email, Slack and webhook",
         "TypeScript and Python SDKs, MCP server",
@@ -154,6 +155,52 @@ export default function Home() {
             Credits, allowances and paywalls in detail →
           </Link>
         </p>
+
+        <section className="mx-auto w-full max-w-6xl px-4 pt-24 sm:px-6">
+          <SectionHead
+            eyebrow="Any model"
+            title="Meter your users, whatever model you run"
+            body="Self-hosted Qwen on your own GPU, a SaaS wrapper around Claude or Codex, or a mix routed by plan. The metering is the same: tokens per user, a cap per plan, credits past it. No RevenueCat or Stripe needed — set plans yourself and sell credits through your own checkout."
+          />
+          <div className="mt-10 grid gap-4 text-left sm:grid-cols-2">
+            <div className="rounded-2xl border border-black/5 bg-white p-6 shadow-sm">
+              <h3 className="font-semibold">Self-hosted: Qwen on vLLM or Ollama</h3>
+              <p className="mt-2 text-sm leading-relaxed text-muted">
+                No per-token invoice does not mean free: one user can keep your GPU busy all day. Price the model from your GPU cost
+                ($/1M tokens), cap each plan — say 1,000,000 tokens a day — and sell credits past the cap.
+              </p>
+              <pre className="mt-4 overflow-x-auto rounded-xl bg-[#0f0f1a] p-4 text-xs leading-relaxed text-white/90">
+                <code>{`const res = await qwen.chat.completions.create({ model: "Qwen/Qwen3-32B", messages });
+meter.trackOpenAICompatible(res, { userId });  // provider: "self-hosted"
+// or report counts directly:
+meter.trackTokens({ userId, model, inputTokens, outputTokens });`}</code>
+              </pre>
+              <p className="mt-4 text-sm">
+                <Link href="/guides/meter-self-hosted-llm-per-user" className="font-medium text-accent underline">
+                  Meter a self-hosted LLM per user →
+                </Link>
+              </p>
+            </div>
+            <div className="rounded-2xl border border-black/5 bg-white p-6 shadow-sm">
+              <h3 className="font-semibold">SaaS wrapper: Claude or Codex inside</h3>
+              <p className="mt-2 text-sm leading-relaxed text-muted">
+                Flat price in, variable token bill out — your best user is your most expensive. Meter each call per user, cap the plan,
+                and let heavy users buy credits through your own checkout instead of losing money on them.
+              </p>
+              <pre className="mt-4 overflow-x-auto rounded-xl bg-[#0f0f1a] p-4 text-xs leading-relaxed text-white/90">
+                <code>{`meter.trackAnthropic(msg, { userId });            // Claude
+meter.trackOpenAICompatible(res, { userId });    // Codex / OpenAI
+await meter.setPlan(userId, "pro");               // your own plan names
+await meter.grantCredits(userId, { credits: 500, idempotencyKey: orderId });`}</code>
+              </pre>
+              <p className="mt-4 text-sm">
+                <Link href="/guides/saas-wrapper-claude-codex-metering" className="font-medium text-accent underline">
+                  Metering a Claude/Codex wrapper →
+                </Link>
+              </p>
+            </div>
+          </div>
+        </section>
         <section className="mx-auto w-full max-w-6xl px-4 pt-24 sm:px-6">
           <SectionHead
             eyebrow="Decisions"

@@ -34,6 +34,8 @@ export const PAGES: [string, number][] = [
   ["/roadmap", 0.5],
   ["/guides", 0.7],
   ["/guides/limit-ai-tokens-per-user-per-day", 0.9],
+  ["/guides/meter-self-hosted-llm-per-user", 0.9],
+  ["/guides/saas-wrapper-claude-codex-metering", 0.9],
   ["/guides/refund-credits-failed-ai-generation", 0.8],
   ["/guides/ai-app-user-hits-limit", 0.8],
   ["/guides/stop-free-tier-abuse-ai-app", 0.8],

@@ -14,7 +14,14 @@ export const eventSchema = z.object({
     .transform((s) => new Date(s))
     .refine((d) => d.getTime() <= Date.now() + 3_600_000, "ts is in the future")
     .refine((d) => d.getTime() >= Date.now() - 90 * DAY_MS, "ts is older than 90 days"),
-  provider: z.string().min(1).max(64).toLowerCase(),
+  // Optional: self-hosted models often have no provider. Omitted, null or
+  // blank all land as "self-hosted"; tokens still count toward caps/credits,
+  // and cost stays null unless costUsd or a custom model price applies.
+  provider: z
+    .string()
+    .max(64)
+    .nullish()
+    .transform((p) => p?.trim().toLowerCase() || "self-hosted"),
   model: z.string().min(1).max(128),
   // Excludes cache reads and cache writes.
   inputTokens: tokens,

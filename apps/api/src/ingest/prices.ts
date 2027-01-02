@@ -1,6 +1,6 @@
 import type { ModelPrice, PriceOverride, Rates } from "@fiscallm/shared";
 import { schema } from "@fiscallm/shared";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import type { AnyDb } from "./db";
 
 const num = (v: string | null) => (v === null ? undefined : Number(v));
@@ -44,11 +44,31 @@ export function clearPriceCache() {
 }
 
 export async function loadOverrides(db: AnyDb, appId: string): Promise<PriceOverride[]> {
+  // Sequential on purpose: Supabase's transaction pooler cannot pipeline.
+  const custom = await db
+    .select()
+    .from(schema.modelPriceOverrides)
+    .where(eq(schema.modelPriceOverrides.appId, appId))
+    // Deterministic any-provider fallback when several providers price one model.
+    .orderBy(asc(schema.modelPriceOverrides.provider), asc(schema.modelPriceOverrides.model));
   const rows = await db
     .select()
     .from(schema.appPriceOverrides)
     .where(eq(schema.appPriceOverrides.appId, appId));
-  return rows.map((r) => {
+  // Custom model prices (POST /v1/model-prices) win over the price table and
+  // negotiated overrides (priority 1, no effective date). Each row is loaded
+  // twice: under its own provider, and as "*" so a model priced under one
+  // provider still prices events sent with another (or none).
+  const customOverrides = custom.flatMap((r): PriceOverride[] => {
+    const base = {
+      model: r.model.trim().toLowerCase(),
+      effectiveFrom: "1970-01-01",
+      rates: { input: Number(r.inputPerMtok), output: Number(r.outputPerMtok) },
+      priority: 1,
+    };
+    return [{ ...base, provider: r.provider.trim().toLowerCase() }, { ...base, provider: "*" }];
+  });
+  const negotiated = rows.map((r) => {
     const rates: Rates | undefined =
       r.inputPerMtok !== null && r.outputPerMtok !== null
         ? {
@@ -66,4 +86,5 @@ export async function loadOverrides(db: AnyDb, appId: string): Promise<PriceOver
       rates,
     };
   });
+  return [...customOverrides, ...negotiated];
 }

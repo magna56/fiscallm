@@ -5,14 +5,14 @@ import { Prose, SiteFooter, SiteHeader } from "@/components/site";
 export const metadata: Metadata = {
   title: "AI credits, allowances and paywalls for subscription apps · FiscaLLM",
   description:
-    "Give every plan an AI allowance in dollars or credits, cap heavy users before they lose you money, and paywall at the limit. Free, MIT, self-hostable. RevenueCat and Stripe revenue included.",
+    "Give every plan a token allowance (for example 1,000,000 tokens a day per user), sell buyable credits for overflow past the cap, and paywall when both run out. Free, MIT, self-hostable. RevenueCat and Stripe revenue included.",
   alternates: { canonical: "/credits" },
 };
 
 const FAQ: [string, string][] = [
   [
     "Are top-up credit balances live?",
-    "Not yet. Top-up credit balances are in active development; allowances and enforcement are live today. Today you can set per-plan limits in dollars or requests and enforce them before each AI call. We would rather say that plainly than sell a balance system that does not exist yet.",
+    "Yes. Set a per-plan token cap (for example 1,000,000 tokens a day per user), map a consumable purchase to a credit pack, and users who hit the cap can buy credits to keep going. Credits are denominated in tokens — 1 credit = 1,000 tokens by default, configurable — and are spent only on overflow past the cap.",
   ],
   [
     "How is an allowance different from a rate limit?",
@@ -20,11 +20,19 @@ const FAQ: [string, string][] = [
   ],
   [
     "What happens when a user hits their limit?",
-    "Your app decides. meter.check() returns { allow, limits } — whether the call may proceed and how much of each limit is left — so you can show a paywall, offer an upgrade, downgrade to a cheaper model, or let it through and log it. Enforcement is a decision point in your code, not a hard block imposed on you.",
+    "Your app decides. meter.check() returns { allow, limits, credits } — whether the call may proceed, how much of each limit is left, and the credit balance — so you can show a paywall or top-up offer, offer an upgrade, downgrade to a cheaper model, or let it through and log it. If the user has credits, overflow past the token cap is covered by their balance instead of a hard stop.",
   ],
   [
     "Does it know what each user actually paid?",
     "Yes. FiscaLLM joins per-user AI cost to actual subscription revenue from RevenueCat and Stripe webhooks, net of store cut, fees, trials and refunds, so an allowance can be set against real revenue rather than plan price.",
+  ],
+  [
+    "How do credits get into a user's balance?",
+    "Map a purchase to a credit pack: a RevenueCat NON_RENEWING_PURCHASE (consumable), a Stripe one-time payment, trackRevenue with oneTime, or grant directly with POST /v1/credits/grant. The balance is credited when the purchase lands; no separate ledger to run.",
+  ],
+  [
+    "Do credits override a budget Block?",
+    "No. Credits cover overflow past the token cap only. A per-user budget marked Block still wins over credits, so your hard cost ceiling stays a hard ceiling.",
   ],
 ];
 
@@ -35,8 +43,9 @@ export default function CreditsPage() {
       <Prose>
         <h1>Credits and allowances that protect your margin</h1>
         <p>
-          Give every plan an AI allowance in dollars or credits, check it before each call, and paywall or
-          downgrade at the limit. Free, MIT and self-hostable, with RevenueCat and Stripe revenue included.
+          Give every plan a token allowance — for example 1,000,000 tokens a day per user — check it
+          before each call, and let users who hit the cap buy credits to keep going instead of hitting a
+          hard paywall. Free, MIT and self-hostable, with RevenueCat and Stripe revenue included.
         </p>
 
         <h2 id="problem">The problem: unlimited AI on a $10 plan</h2>
@@ -52,11 +61,12 @@ export default function CreditsPage() {
           webhook truth says -$4. An allowance set against plan price is set against a number nobody paid.
         </p>
 
-        <h2 id="how">How it works today</h2>
+        <h2 id="how">How it works</h2>
         <ol>
           <li>
             <strong>Set per-plan limits.</strong> Free, trial and paid plans each get their own allowance, in
-            dollars of AI cost or in requests, per billing period.
+            tokens (for example 1,000,000 tokens a day per user), dollars of AI cost, or requests, per
+            period.
           </li>
           <li>
             <strong>Check before each AI call.</strong> One <code>meter.check()</code> call returns
@@ -64,19 +74,23 @@ export default function CreditsPage() {
             the paywall copy come from the same call.
           </li>
           <li>
-            <strong>Act at the limit.</strong> Paywall, upsell, downgrade the model, or let the call through
-            and log it — your app chooses, per plan.
+            <strong>Act at the limit.</strong> Offer a top-up, paywall, upsell, downgrade the model, or let
+            the call through and log it — your app chooses, per plan. A user with a credit balance keeps
+            going: only the tokens past the cap debit their credits.
           </li>
         </ol>
-        <pre>{`const { allow, limits } = await meter.check(userId);
-if (!allow) return paywall();
+        <pre>{`const { allow, limits, credits } = await meter.check(userId);
+if (!allow) return paywall({ balance: credits.balance }); // offer a top-up
 
-// → { allow: true, plan: "free",
-//     limits: [{ period: "day", limit: 10,
-//                used: 7, remaining: 3,
-//                resetsAt: "…T00:00:00Z" }] }
+// → { allow: true, plan: "paid",
+//     limits: [{ period: "day", unit: "tokens", limit: 1_000_000,
+//                used: 1_000_000, remaining: 0,
+//                resetsAt: "…T00:00:00Z" }],
+//     credits: { enabled: true, balance: 250,
+//                tokensPerCredit: 1_000, coveringOverflow: true } }
 
-// allowed: make the AI call, cost is metered per user
+// cap reached, but credits cover the overflow:
+// make the call; tokens past the cap debit the balance at ingest
 const reply = await callModel(messages);`}</pre>
         <p>
           Every metered call is priced from the model&apos;s real token rates and attributed to the user who
@@ -84,11 +98,21 @@ const reply = await callModel(messages);`}</pre>
           hide a 100x cost spread between models.
         </p>
 
-        <h2 id="roadmap">Where credits are going</h2>
+        <h2 id="top-ups">Top-ups: buy credits, keep going</h2>
         <p>
-          Top-up credit balances — buy more AI when the allowance runs out, instead of hitting a hard
-          paywall — are in active development. If that is the piece you need, allowances today are the same
-          enforcement point a balance will spend from, so nothing you integrate now gets thrown away.
+          A hard paywall at the cap turns your heaviest — often happiest — users away. With credits, the
+          flow is cap → top-up offer → keep going: map a consumable to a credit pack (a RevenueCat{" "}
+          <code>NON_RENEWING_PURCHASE</code>, a Stripe one-time payment, <code>trackRevenue</code> with{" "}
+          <code>oneTime</code>, or grant directly via <code>POST /v1/credits/grant</code>), and the
+          purchase lands in the user&apos;s balance. Credits are denominated in tokens — 1 credit = 1,000
+          tokens by default, configurable — so a pack is easy to price against your real cost per token.
+        </p>
+        <p>
+          Two honest limits. Credits cover <strong>overflow past the token cap only</strong>: usage inside
+          the allowance never touches the balance, and overflow tokens are debited when the call is
+          metered, so the balance in <code>check()</code> is the one your paywall can quote. And a
+          per-user budget marked <strong>Block still wins over credits</strong> — credits soften the plan
+          cap, they do not raise your hard cost ceiling.
         </p>
 
         <h2 id="faq">Questions</h2>

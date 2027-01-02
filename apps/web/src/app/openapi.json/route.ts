@@ -22,9 +22,9 @@ const SPEC = {
   info: {
     title: "FiscaLLM API",
     version: "1.0.0",
-    summary: "AI usage limits by subscription plan, AI cost and margin per user, LLM prices and cost estimates.",
+    summary: "AI usage limits by plan, metering for any model (self-hosted or wrapped), AI cost and margin per user, LLM prices and cost estimates.",
     description:
-      "FiscaLLM limits AI usage by subscription plan (free, trial, paid or a product) and shows what each user of an AI app costs in AI next to what that user pays. The price endpoints are public. Sending usage, checking a user's allowance and reading margins need an app's ingest key. An MCP server is at https://fiscallm.com/api/mcp.",
+      "FiscaLLM limits AI usage by plan (free, trial, paid, a product, or your own plan names set with /v1/users/plan — no RevenueCat or Stripe needed) and shows what each user of an AI app costs in AI next to what that user pays. It meters any model: hosted APIs, a Claude/Codex SaaS wrapper, or a self-hosted model (Qwen on vLLM/Ollama) priced with /v1/model-prices. The price endpoints are public. Sending usage, checking a user's allowance and reading margins need an app's ingest key. An MCP server is at https://fiscallm.com/api/mcp.",
     license: { name: "MIT", identifier: "MIT" },
     contact: { name: "FiscaLLM", url: "https://github.com/magna56/fiscallm/issues" },
   },
@@ -132,7 +132,7 @@ const SPEC = {
         operationId: "checkAllowance",
         summary: "May this user make another AI call, and how much is left?",
         description:
-          "Call before each AI call. The user's plan comes from RevenueCat or Stripe (no record means free), or from the plan you send. Limits are set per plan on the app's Limits page. Answers are cached for up to 10 seconds; usage counts once the call is tracked, so a limit can be passed slightly by calls made at the same moment. Guide: https://fiscallm.com/docs#plan-limits",
+          "Call before each AI call. The user's plan comes from RevenueCat or Stripe (no record means free), from a plan you stored with /v1/users/plan, or from the plan you send. Limits are set per plan on the app's Limits page. Answers are cached for up to 10 seconds; usage counts once the call is tracked, so a limit can be passed slightly by calls made at the same moment. Guide: https://fiscallm.com/docs#plan-limits",
         requestBody: {
           required: true,
           content: {
@@ -237,6 +237,132 @@ const SPEC = {
         responses: {
           "200": ok("The user's credit status (enabled false when credits are not configured).", { type: "object" }),
           "400": error("userId is missing."),
+          "401": error("Missing or invalid key."),
+        },
+      },
+    },
+    "/v1/users/plan": {
+      post: {
+        ...keyed,
+        tags: ["Limits"],
+        operationId: "setUserPlan",
+        summary: "Set a user's plan yourself (no RevenueCat or Stripe needed)",
+        description:
+          "For products whose own database knows the plan: self-hosted-model apps, SaaS wrappers, teams, promo access. An unexpired manual plan is what /v1/check enforces, ahead of the RevenueCat/Stripe record; a plan sent to /v1/check directly still wins for that call. Send plan null (or omit it) to clear. In the SDKs: meter.setPlan(userId, plan, { expiresAt }) / meter.set_plan(user_id, plan, expires_at=...). Guide: https://fiscallm.com/docs#any-model",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["userId"],
+                properties: {
+                  userId: { type: "string", description: "The same ID usage is sent with." },
+                  plan: { type: ["string", "null"], description: 'Your plan name, e.g. "free", "pro", "team". Add a limit for it on the Limits page. Null or omitted clears the manual plan.' },
+                  expiresAt: { type: ["string", "null"], format: "date-time", description: "When the plan stops applying, e.g. the end of the paid period. Omit for no expiry." },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": ok("The stored plan (plan null when cleared).", {
+            type: "object",
+            properties: { userId: { type: "string" }, plan: { type: ["string", "null"] }, expiresAt: { type: ["string", "null"], format: "date-time" } },
+          }),
+          "400": error("userId is missing or a field is invalid."),
+          "401": error("Missing or invalid key."),
+        },
+      },
+    },
+    "/v1/model-prices": {
+      get: {
+        ...keyed,
+        tags: ["Usage"],
+        operationId: "listModelPrices",
+        summary: "Your custom model prices ($/1M tokens)",
+        description:
+          "Prices you set for models with no list price (self-hosted) or at negotiated rates. Also editable in the dashboard under Settings → Model prices. Guide: https://fiscallm.com/guides/meter-self-hosted-llm-per-user",
+        responses: {
+          "200": ok("Custom prices in USD per million tokens.", {
+            type: "object",
+            properties: {
+              prices: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    provider: { type: "string", description: 'e.g. "self-hosted".' },
+                    model: { type: "string" },
+                    inputPerMtok: { type: "number", description: "USD per million input tokens." },
+                    outputPerMtok: { type: "number", description: "USD per million output tokens." },
+                    createdAt: { type: "string", format: "date-time" },
+                  },
+                },
+              },
+            },
+          }),
+          "401": error("Missing or invalid key."),
+        },
+      },
+      post: {
+        ...keyed,
+        tags: ["Usage"],
+        operationId: "setModelPrice",
+        summary: "Set a model's price in $/1M tokens",
+        description:
+          "Price a self-hosted model from your GPU cost (hourly cost / sustained tokens per hour), or record a negotiated rate. Applies to events received from then on; setting the same provider and model again replaces the price. Guide: https://fiscallm.com/docs#prices",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["model", "inputPerMtok", "outputPerMtok"],
+                properties: {
+                  provider: { type: "string", description: 'Default "self-hosted".' },
+                  model: { type: "string", description: 'Model name as sent with usage, e.g. "Qwen/Qwen3-32B".' },
+                  inputPerMtok: { type: "number", minimum: 0, description: "USD per million input tokens." },
+                  outputPerMtok: { type: "number", minimum: 0, description: "USD per million output tokens." },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": ok("The stored price.", { type: "object" }),
+          "400": error("A field is missing or invalid."),
+          "401": error("Missing or invalid key."),
+        },
+      },
+      delete: {
+        ...keyed,
+        tags: ["Usage"],
+        operationId: "deleteModelPrice",
+        summary: "Remove a custom model price",
+        description: "Body { provider?, model }, or ?provider=&model= for clients that cannot send a DELETE body.",
+        parameters: [
+          query("provider", 'Default "self-hosted".', { type: "string" }),
+          query("model", "Model name, as an alternative to the body.", { type: "string" }),
+        ],
+        requestBody: {
+          required: false,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["model"],
+                properties: { provider: { type: "string", description: 'Default "self-hosted".' }, model: { type: "string" } },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": ok("Removed (deleted false when there was no such price).", {
+            type: "object",
+            properties: { ok: { type: "boolean" }, deleted: { type: "boolean" } },
+          }),
+          "400": error("model is missing."),
           "401": error("Missing or invalid key."),
         },
       },
@@ -431,7 +557,7 @@ const SPEC = {
           id: { type: "string", format: "uuid", description: "A UUID you generate. Retries reuse it." },
           userId: { type: "string", description: "The same ID your billing has for this user." },
           ts: { type: "string", format: "date-time", description: "Up to 90 days old." },
-          provider: { type: "string" },
+          provider: { type: "string", description: 'e.g. "openai", "anthropic", or "self-hosted" for a model you run (price it with /v1/model-prices).' },
           model: { type: "string" },
           inputTokens: { type: "integer", description: "Excluding cache reads and writes." },
           outputTokens: { type: "integer" },

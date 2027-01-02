@@ -106,6 +106,70 @@ if (!allow) return respond(402, { paywall: true, topUp: true });
 if (credits?.coveringOverflow) show(`Using credits: ${credits.balance} left`);
 ```
 
+## Self-hosted models (vLLM, Ollama, Qwen, Llama)
+
+Running Qwen or Llama on your own GPU? There is no list price to look up, and none is needed: the tokens still count against each user's plan limit and credits, so one user cannot burn the whole GPU. vLLM and Ollama both speak the OpenAI Chat Completions shape — check first, then report the usage from the response:
+
+```ts
+// Plan "pro_monthly" = 1,000,000 tokens/day, set on the app's Limits page.
+const { allow, limits } = await meter.check(userId);
+if (!allow) return respond(402, { paywall: true, topUp: true, resetsAt: limits?.[0]?.resetsAt });
+
+// vLLM (vllm serve Qwen/Qwen3-32B)
+const res = await fetch("http://localhost:8000/v1/chat/completions", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ model: "Qwen/Qwen3-32B", messages }),
+});
+const data = await res.json();
+meter.trackOpenAICompatible(data, { userId, provider: "vllm", feature: "chat" });
+
+// Ollama is the same call at http://localhost:11434/v1/chat/completions
+// with model "qwen3:32b" and provider: "ollama".
+```
+
+`trackOpenAICompatible` reads `usage.prompt_tokens` / `completion_tokens` and `usage.prompt_tokens_details.cached_tokens`; the provider defaults to `"self-hosted"` if you do not name the runtime. The 1M tokens/day cap then shows up in `check()` as `limits: [{ period: "day", unit: "tokens", limit: 1000000, used: 812340, remaining: 187660, resetsAt: "…" }]`, and past it the user is refused — or covered by credits, if you sell them (below).
+
+If your runtime hands you the counts some other way (its own metrics, a tokenizer), report them directly. No `costUsd` is needed; pass one only if you know your GPU cost per call:
+
+```ts
+meter.trackTokens({ userId, model: "qwen3-32b", inputTokens: 1200, outputTokens: 300, feature: "chat" });
+// provider defaults to "self-hosted"; add provider: "ollama", cachedTokens, costUsd, jobId as needed
+```
+
+## Wrapping Claude or Codex in your own SaaS
+
+Selling access to Claude or Codex under your own subscription? The same check/track pair caps each subscriber, so a $20 plan cannot quietly spend $200 of API:
+
+```ts
+const { allow, limits } = await meter.check(userId); // e.g. pro = 1,000,000 tokens/day
+if (!allow) return respond(402, { paywall: true, resetsAt: limits?.[0]?.resetsAt });
+
+// Claude:
+const message = await anthropic.messages.create({ model: "claude-sonnet-4-5", max_tokens: 1024, messages });
+meter.trackAnthropic(message, { userId, feature: "chat" });
+
+// Codex / OpenAI:
+const res = await openai.responses.create({ model: "gpt-5-codex", input: prompt });
+meter.trackOpenAICompatible(res, { userId, provider: "openai", feature: "code" });
+```
+
+## Sell plans and credits without RevenueCat or Stripe
+
+With your own checkout — Lemon Squeezy, Paddle, a bank transfer, a manual invoice — tell FiscaLLM the plan yourself when the user pays. Define the same plan names and limits on the app's Limits page (for example `free`: 50,000 tokens/day, `pro`: 1,000,000 tokens/day), then:
+
+```ts
+// On payment / renewal:
+const ok = await meter.setPlan(userId, "pro", { expiresAt: periodEnd }); // boolean; retry if false
+// On a top-up purchase: credits cover tokens past the plan limit.
+await meter.grantCredits(userId, { credits: 500, bucket: "purchased", idempotencyKey: payment.id });
+
+// On cancellation or downgrade:
+await meter.setPlan(userId, "free");
+```
+
+After `expiresAt` the plan no longer applies, so renewals just call `setPlan` again with the new end date. From then on `check()` enforces that plan's cap and `balance()` shows the credits — no RevenueCat or Stripe account involved.
+
 ## Prices without a network call
 
 The price table FiscaLLM uses (OpenAI, Anthropic and Google list prices, USD per million tokens) is in the package:
@@ -120,7 +184,7 @@ listPrices(); // every current text model, cheapest input first
 
 `inputTokens` is the whole prompt, including cached tokens. `"openai/gpt-4o"` and dated snapshots match too; an unknown model returns `undefined` or `null`. The table is as current as the version you installed (`PRICES_CHECKED` is the date of the last audit); for prices that are always current, call the free [pricing API](https://fiscallm.com/llm-pricing/api).
 
-OpenAI-compatible APIs work with `trackOpenAI(res, { userId, provider: "groq" })`.
+OpenAI-compatible APIs work with `trackOpenAICompatible(res, { userId, provider: "groq" })` (see "Self-hosted models" above).
 
 ## Command line
 

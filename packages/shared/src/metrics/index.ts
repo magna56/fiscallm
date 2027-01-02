@@ -41,7 +41,7 @@ const ratio = (a: number, b: number) => (b === 0 ? null : a / b);
  */
 const costCte = (appId: string, r: Range) => sql`
   cost AS (
-    SELECT coalesce(a.canonical_user_id, d.user_id) AS uid, d.day, d.cost_usd, d.requests
+    SELECT coalesce(a.canonical_user_id, d.user_id) AS uid, d.day, d.cost_usd, d.requests, d.tokens
     FROM daily_user_cost d
     LEFT JOIN user_aliases a ON a.app_id = d.app_id AND a.alias = d.user_id
     WHERE d.app_id = ${appId}::uuid AND d.day >= ${r.from}::date AND d.day < ${r.to}::date
@@ -461,7 +461,7 @@ export async function jobLoss(
 
 export interface ReplayInputs {
   users: { userId: string; state: string | null; productId: string | null; expiresAt: Date | null; netRevenueUsd: number }[];
-  days: { userId: string; day: string; costUsd: number; requests: number }[];
+  days: { userId: string; day: string; costUsd: number; requests: number; tokens: number }[];
 }
 
 /**
@@ -473,7 +473,7 @@ export async function replayInputs(db: MetricsDb, appId: string, r: Range): Prom
   const dayRows = await query(
     db,
     sql`WITH ${costCte(appId, r)}
-      SELECT uid, day, sum(cost_usd) AS cost, sum(requests) AS requests FROM cost GROUP BY uid, day`,
+      SELECT uid, day, sum(cost_usd) AS cost, sum(requests) AS requests, sum(tokens) AS tokens FROM cost GROUP BY uid, day`,
   );
   const userRows = await query(
     db,
@@ -482,7 +482,7 @@ export async function replayInputs(db: MetricsDb, appId: string, r: Range): Prom
       FROM stats st LEFT JOIN subscribers s ON s.app_id = ${appId}::uuid AND s.user_id = st.uid`,
   );
   return {
-    days: dayRows.map((x) => ({ userId: String(x.uid), day: day(x.day), costUsd: num(x.cost), requests: num(x.requests) })),
+    days: dayRows.map((x) => ({ userId: String(x.uid), day: day(x.day), costUsd: num(x.cost), requests: num(x.requests), tokens: num(x.tokens) })),
     users: userRows.map((x) => ({
       userId: String(x.uid),
       state: (x.state as string | null) ?? null,

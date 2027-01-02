@@ -1,4 +1,4 @@
-import { fromAnthropic, fromGemini, fromOpenAI, readSSE, StreamUsage, type Usage } from "./usage.js";
+import { fromAnthropic, fromGemini, fromOpenAI, fromOpenAICompatible, readSSE, StreamUsage, type Usage } from "./usage.js";
 
 // Zero dependencies: fetch, timers and Web Crypto only, so the same code
 // runs on Node 20+, Cloudflare Workers, Deno (Supabase), Bun and Vercel.
@@ -186,6 +186,36 @@ export interface GrantCreditsOptions {
   idempotencyKey: string;
 }
 
+/**
+ * Token counts you already have, for a model FiscaLLM does not price: a
+ * self-hosted Qwen/Llama on your own GPU, or any local runtime. No price is
+ * needed — the tokens still count against plan limits (e.g. 1M tokens/day)
+ * and credits. Pass `costUsd` only if you know your own per-call cost.
+ */
+export interface TrackTokensOptions {
+  userId: string;
+  model: string;
+  /** Input tokens excluding cache reads and cache writes. */
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens?: number;
+  cacheWriteTokens?: number;
+  /** Defaults to "self-hosted". */
+  provider?: string;
+  /** Your exact cost in USD, if you know it. Omit for unpriced tokens. */
+  costUsd?: number;
+  /** Your own label, e.g. "chat" or "summary", to break usage down by. */
+  feature?: string;
+  /** See `TrackEvent.jobId`. */
+  jobId?: string;
+}
+
+/** Options for `meter.setPlan(userId, plan, …)`. */
+export interface SetPlanOptions {
+  /** When the plan stops applying. Omit for no expiry. */
+  expiresAt?: Date | string;
+}
+
 /** The answer to `meter.check(userId)`. */
 export interface CheckResult {
   /** False when the user reached a limit of their plan, or a budget you marked "Block" in Settings. */
@@ -240,10 +270,32 @@ export interface Meter {
    * grant twice.
    */
   grantCredits(userId: string, options: GrantCreditsOptions): Promise<CreditStatus | null>;
+  /**
+   * Puts a user on a plan you sold yourself — no RevenueCat or Stripe needed.
+   * The plan's limits (set under "Limits by plan" in Settings) then apply in
+   * `check()`. Call it when they pay, upgrade or renew, with `expiresAt` for
+   * when the paid period ends. Never rejects; `true` when FiscaLLM recorded
+   * it, `false` when it did not go through — retry the same call.
+   */
+  setPlan(userId: string, plan: string, options?: SetPlanOptions): Promise<boolean>;
   /** Queues an event. Never throws and never waits on the network. */
   track(event: TrackEvent): void;
+  /**
+   * Queues token counts for a model FiscaLLM does not price, e.g. a
+   * self-hosted Qwen. Provider defaults to "self-hosted" and no `costUsd`
+   * is needed: the tokens count against plan limits and credits. Never throws.
+   */
+  trackTokens(event: TrackTokensOptions): void;
   /** Chat Completions or Responses API result, from the SDK or `res.json()`. */
   trackOpenAI(response: unknown, ctx: TrackContext): void;
+  /**
+   * An OpenAI-compatible result — vLLM, Ollama, llama.cpp, or your own
+   * wrapper reselling OpenAI/Codex. Reads `usage.prompt_tokens` /
+   * `completion_tokens` and `prompt_tokens_details.cached_tokens`.
+   * Provider defaults to "self-hosted"; pass `ctx.provider` to name it
+   * (e.g. "ollama", "vllm", "openai"). Never throws.
+   */
+  trackOpenAICompatible(response: unknown, ctx: TrackContext): void;
   /** Messages API result, from the SDK or `res.json()`. */
   trackAnthropic(response: unknown, ctx: TrackContext): void;
   /** generateContent result, from @google/genai or `res.json()`. */
@@ -342,8 +394,13 @@ const DISABLED_METER: Meter = {
   async grantCredits() {
     return null;
   },
+  async setPlan() {
+    return false;
+  },
   track() {},
+  trackTokens() {},
   trackOpenAI() {},
+  trackOpenAICompatible() {},
   trackAnthropic() {},
   trackGemini() {},
   trackStream: (stream) => stream,
@@ -547,9 +604,21 @@ export function createMeter(options: MeterOptions): Meter {
   }
 
   const meter: Meter = {
+    trackTokens(event) {
+      try {
+        meter.track({ ...event, provider: event?.provider || "self-hosted" });
+      } catch {}
+    },
+
     trackOpenAI(response, ctx) {
       try {
         trackUsage(fromOpenAI(response), ctx, "trackOpenAI");
+      } catch {}
+    },
+
+    trackOpenAICompatible(response, ctx) {
+      try {
+        trackUsage(fromOpenAICompatible(response, ctx?.provider || "self-hosted"), ctx, "trackOpenAICompatible");
       } catch {}
     },
 
@@ -752,6 +821,39 @@ export function createMeter(options: MeterOptions): Meter {
         return parseCreditStatus(await res.json());
       } catch {
         return null;
+      }
+    },
+
+    async setPlan(userId, plan, setPlanOptions) {
+      try {
+        if (!userId || !options.apiKey) return false;
+        const name = typeof plan === "string" ? plan.trim() : "";
+        const expires = setPlanOptions?.expiresAt === undefined ? undefined : new Date(setPlanOptions.expiresAt);
+        if (!name || (expires !== undefined && Number.isNaN(expires.getTime()))) {
+          warnOnce("invalid-plan", "setPlan() needs a plan name and, if given, a valid expiresAt; skipped");
+          return false;
+        }
+        const res = await fetch(endpoint.replace(/\/events$/, "/users/plan"), {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${options.apiKey}` },
+          body: JSON.stringify({
+            userId: String(userId),
+            plan: name,
+            ...(expires ? { expiresAt: expires.toISOString() } : {}),
+          }),
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+        if (!res.ok) {
+          if (res.status === 401 || res.status === 403) warnOnce(`plan-${res.status}`, `setPlan() was refused (${res.status}); check the ingest key.`);
+          return false;
+        }
+        // The plan just changed: a remembered check() answer (or refusal)
+        // for this user is stale.
+        checkCache.delete(String(userId));
+        lastDeny.delete(String(userId));
+        return true;
+      } catch {
+        return false;
       }
     },
 

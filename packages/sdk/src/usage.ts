@@ -64,6 +64,19 @@ export function fromOpenAI(res: unknown): Usage | null {
   return openAIUsage(String(res.model ?? ""), res.usage);
 }
 
+/**
+ * An OpenAI-compatible Chat Completions result: vLLM, Ollama, llama.cpp,
+ * Groq, OpenRouter, or your own wrapper around OpenAI/Codex. Reads
+ * `usage.prompt_tokens` / `completion_tokens` (Responses API
+ * `input_tokens` / `output_tokens` too) and
+ * `usage.prompt_tokens_details.cached_tokens`. The provider defaults to
+ * "self-hosted", since that is the common case; pass a name to override.
+ */
+export function fromOpenAICompatible(res: unknown, provider = "self-hosted"): Usage | null {
+  const usage = fromOpenAI(res);
+  return usage ? { ...usage, provider: provider || "self-hosted" } : null;
+}
+
 export function fromAnthropic(res: unknown): Usage | null {
   if (!isObj(res) || !isObj(res.usage)) return null;
   return anthropicUsage(String(res.model ?? ""), res.usage);

@@ -8,6 +8,8 @@ import { getDb, metricsDb } from "@/lib/db";
 import {
   addOverride,
   deleteApp,
+  deleteModelPrice,
+  saveModelPrice,
   deleteAppData,
   deleteOverride,
   rotateKey,
@@ -36,6 +38,11 @@ async function Settings({ params, searchParams }: PageProps<"/dashboard/[appId]/
     .from(schema.appPriceOverrides)
     .where(eq(schema.appPriceOverrides.appId, app.id))
     .orderBy(asc(schema.appPriceOverrides.provider), asc(schema.appPriceOverrides.model));
+  const modelPrices = await getDb()
+    .select()
+    .from(schema.modelPriceOverrides)
+    .where(eq(schema.modelPriceOverrides.appId, app.id))
+    .orderBy(asc(schema.modelPriceOverrides.provider), asc(schema.modelPriceOverrides.model));
   const unpriced = (await breakdown(metricsDb(), app.id, lastDays(90))).byModel.filter((m) => m.unpriced > 0);
   const [importJob] = await getDb().select().from(schema.rcImports).where(eq(schema.rcImports.appId, app.id));
   const [rcConn] = await getDb().select({ projectId: schema.rcConnections.projectId }).from(schema.rcConnections).where(eq(schema.rcConnections.appId, app.id));
@@ -123,8 +130,8 @@ async function Settings({ params, searchParams }: PageProps<"/dashboard/[appId]/
 
       <Card title="Your AI prices">
         <p className="mb-3 text-sm text-foreground/70">
-          Costs use public list prices. If you have a negotiated rate, add a discount for a provider or your own prices for a model.
-          Changes apply to events received from now on.
+          Costs use public list prices. If you have a negotiated rate with a provider, add a discount or your own prices for a model here.
+          Running the model yourself? Use <strong>Model prices</strong> below instead. Changes apply to events received from now on.
         </p>
         {overrides.length > 0 && (
           <table className="mb-4 w-full text-sm">
@@ -161,7 +168,7 @@ async function Settings({ params, searchParams }: PageProps<"/dashboard/[appId]/
           </table>
         )}
         <form action={addOverride.bind(null, app.id)} className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
-          <Input name="provider" required placeholder="Provider, e.g. openai" />
+          <Input name="provider" required placeholder="Provider, e.g. self-hosted" />
           <Input name="model" placeholder="Model (blank = all)" />
           <Input name="effectiveFrom" placeholder="From YYYY-MM-DD" />
           <Input name="discountPct" inputMode="decimal" placeholder="Discount %" />
@@ -172,13 +179,62 @@ async function Settings({ params, searchParams }: PageProps<"/dashboard/[appId]/
         </form>
       </Card>
 
+      <Card title="Model prices ($/1M tokens)">
+        <div id="model-prices" className="flex flex-col gap-3 text-sm">
+          <p className="text-foreground/70">
+            For models with no list price — self-hosted Qwen on vLLM or Ollama, or anything unlisted. Price it from your GPU cost: hourly
+            cost divided by sustained tokens per hour (for example $1.80/hour at 1,800 tokens/second is about $0.28 per 1M tokens). These
+            prices win over the list table, apply to events received from now on, and can also be set with{" "}
+            <Code>POST /api/v1/model-prices</Code>.
+          </p>
+          {modelPrices.length > 0 && (
+            <table className="w-full">
+              <thead className="text-left text-foreground/60">
+                <tr>
+                  <th className="py-1 font-normal">Provider</th>
+                  <th className="font-normal">Model</th>
+                  <th className="font-normal">Input $/1M</th>
+                  <th className="font-normal">Output $/1M</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {modelPrices.map((r) => (
+                  <tr key={`${r.provider}/${r.model}`} className="border-t border-foreground/10">
+                    <td className="py-1.5">{r.provider}</td>
+                    <td>{r.model}</td>
+                    <td>${Number(r.inputPerMtok)}</td>
+                    <td>${Number(r.outputPerMtok)}</td>
+                    <td className="text-right">
+                      <form action={deleteModelPrice.bind(null, app.id, r.provider, r.model)}>
+                        <button type="submit" className="text-xs underline">
+                          Remove
+                        </button>
+                      </form>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <form action={saveModelPrice.bind(null, app.id)} className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            <Input name="provider" placeholder="Provider (self-hosted)" defaultValue="self-hosted" />
+            <Input name="model" required placeholder="Model, e.g. Qwen/Qwen3-32B" />
+            <Input name="inputPerMtok" inputMode="decimal" required placeholder="Input $/1M" />
+            <Input name="outputPerMtok" inputMode="decimal" required placeholder="Output $/1M" />
+            <Button type="submit">Save price</Button>
+          </form>
+        </div>
+      </Card>
+
       <Card title="Unpriced models">
         {unpriced.length === 0 ? (
           <p className="text-sm text-foreground/70">Every model seen in the last 90 days has a price.</p>
         ) : (
           <>
             <p className="mb-2 text-sm text-foreground/70">
-              These models have no list price, so their cost shows as zero. Add your own price above, or send <Code>costUsd</Code> from the SDK.
+              These models have no list price (self-hosted models never do), so their cost shows as zero. Add your own price above in
+              $/1M tokens, or send <Code>costUsd</Code> from the SDK. Token caps still count them either way.
             </p>
             <ul className="text-sm">
               {unpriced.map((m) => (

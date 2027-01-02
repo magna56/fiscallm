@@ -12,6 +12,7 @@ import { revenueCsvRoute } from "./revenue/csv-route";
 import { stripeRoute } from "./stripe/route";
 import { stripeImportRoute } from "./stripe/import";
 import { checkRoute } from "./check/route";
+import { creditsRoute } from "./credits/route";
 import { jobsRoute } from "./jobs/route";
 import { otelRoute } from "./otel/route";
 import { litellmRoute } from "./litellm/route";
@@ -27,6 +28,7 @@ app.get("/health", (c) => c.json({ ok: true }));
 app.route("/v1/events", eventsRoute(getDb));
 app.route("/v1/revenue", revenueRoute(getDb));
 app.route("/v1/check", checkRoute(getDb));
+app.route("/v1/credits", creditsRoute(getDb));
 app.route("/v1/jobs", jobsRoute(getDb));
 // Usage from tools people already run, with no FiscaLLM SDK.
 app.route("/v1/otel", otelRoute(getDb));

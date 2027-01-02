@@ -13,9 +13,10 @@ import logging
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, AsyncIterable, AsyncIterator, Callable, Dict, Iterable, Iterator, List, Optional, Tuple, TypeVar, Union
 
@@ -64,6 +65,19 @@ def _http_post_json(url: str, headers: Dict[str, str], body: bytes) -> "tuple[in
         return e.code, b""
 
 
+GetJsonFn = Callable[[str, Dict[str, str]], "tuple[int, bytes]"]
+
+
+def _http_get_json(url: str, headers: Dict[str, str]) -> "tuple[int, bytes]":
+    """GETs and returns (status, body); raises on network errors."""
+    request = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        with urllib.request.urlopen(request, timeout=CHECK_TIMEOUT_S) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as e:
+        return e.code, b""
+
+
 def _limits(raw: Any) -> "Tuple[CheckLimit, ...]":
     """The ``limits`` list of a check answer; entries that are not well formed are dropped."""
     out = []
@@ -76,12 +90,41 @@ def _limits(raw: Any) -> "Tuple[CheckLimit, ...]":
 
 
 @dataclass(frozen=True)
+class CreditBuckets:
+    """Where a user's credits came from."""
+
+    #: Credits you gave away.
+    promo: float = 0
+    #: Credits the user paid for.
+    purchased: float = 0
+
+
+@dataclass(frozen=True)
+class CreditStatus:
+    """A user's credit balance. Credits cover overflow only: the plan limit
+    is used first, and credits are spent on tokens past it (1 credit is
+    1,000 tokens unless you changed it). ``check()`` carries this as
+    ``credits`` when credits are enabled for the app, and ``None`` when they
+    are not; ``meter.balance(user_id)`` answers with ``enabled=False``
+    instead."""
+
+    enabled: bool = False
+    #: Credits left, promo and purchased together.
+    balance: float = 0
+    #: How many overflow tokens one credit covers.
+    tokens_per_credit: float = 1000
+    #: True when the user is past their plan limit and credits are covering it.
+    covering_overflow: bool = False
+    buckets: CreditBuckets = field(default_factory=CreditBuckets)
+
+
+@dataclass(frozen=True)
 class CheckLimit:
     """One limit of the user's plan and what is left of it."""
 
     #: "day" (UTC day), "month" (UTC calendar month) or "total" (never resets).
     period: str
-    #: "requests" counts AI calls; "usd" is AI cost.
+    #: "requests" counts AI calls; "tokens" is AI tokens; "usd" is AI cost.
     unit: str
     limit: float
     used: float
@@ -107,9 +150,41 @@ class CheckResult:
     product_id: Optional[str] = None
     #: The limits that apply to this user ("Limits by plan" in Settings).
     limits: Tuple[CheckLimit, ...] = ()
+    #: The user's credits, when credits are enabled for the app; None when
+    #: they are not. ``covering_overflow`` is True when the plan limit is
+    #: used up and credits are what is letting the user through.
+    credits: Optional[CreditStatus] = None
     #: "server", "local" (the local limit), "last-known" (FiscaLLM unreachable;
     #: the user was refused before) or "unreachable" (``check_on_error`` decided).
     source: Optional[str] = None
+
+
+def _credit_status(raw: Any) -> Optional[CreditStatus]:
+    """A credit status from the wire; None when it is not well formed."""
+
+    def number(value: Any) -> bool:
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+    if not isinstance(raw, dict):
+        return None
+    buckets = raw.get("buckets")
+    if (
+        not isinstance(raw.get("enabled"), bool)
+        or not number(raw.get("balance"))
+        or not number(raw.get("tokensPerCredit"))
+        or not isinstance(raw.get("coveringOverflow"), bool)
+        or not isinstance(buckets, dict)
+        or not number(buckets.get("promo"))
+        or not number(buckets.get("purchased"))
+    ):
+        return None
+    return CreditStatus(
+        enabled=raw["enabled"],
+        balance=raw["balance"],
+        tokens_per_credit=raw["tokensPerCredit"],
+        covering_overflow=raw["coveringOverflow"],
+        buckets=CreditBuckets(promo=buckets["promo"], purchased=buckets["purchased"]),
+    )
 
 
 @dataclass(frozen=True)
@@ -156,6 +231,7 @@ class Meter:
         local_limit: Optional[LocalLimit] = None,
         _post: Optional[PostFn] = None,
         _post_json: Optional[PostJsonFn] = None,
+        _get_json: Optional[GetJsonFn] = None,
     ) -> None:
         # Kill switch: when disabled the meter does nothing. Defaults to on when
         # the environment variable FISCALLM_DISABLED is "1" or "true".
@@ -167,6 +243,7 @@ class Meter:
         self._interval = flush_interval
         self._post = _post or _http_post
         self._post_json = _post_json or _http_post_json
+        self._get_json = _get_json or _http_get_json
         self._check_cache: Dict[str, "tuple[float, CheckResult, Optional[str]]"] = {}
         # What check() answers when FiscaLLM cannot be reached: "allow" or
         # "deny". A user refused earlier stays refused either way.
@@ -219,9 +296,10 @@ class Meter:
             return
         try:
             if user_id:
-                self._count_call(str(user_id))
+                tokens = _count(input_tokens) + _count(output_tokens) + _count(cached_tokens) + _count(cache_write_tokens)
+                self._count_call(str(user_id), tokens)
                 cost = float(cost_usd) if isinstance(cost_usd, (int, float)) and cost_usd > 0 else 0.0
-                self._note_local(str(user_id), _count(input_tokens) + _count(output_tokens) + _count(cached_tokens) + _count(cache_write_tokens), cost)
+                self._note_local(str(user_id), tokens, cost)
             if not self._api_key:
                 return
             if not user_id or not provider or not model:
@@ -427,6 +505,7 @@ class Meter:
                 plan=data["plan"] if isinstance(data.get("plan"), str) else None,
                 product_id=data["productId"] if isinstance(data.get("productId"), str) else None,
                 limits=_limits(data.get("limits")),
+                credits=_credit_status(data.get("credits")),
                 source="server",
             )
             if len(self._check_cache) >= CHECK_CACHE_MAX:
@@ -447,6 +526,89 @@ class Meter:
         import asyncio
 
         return await asyncio.get_running_loop().run_in_executor(None, lambda: self.check(user_id, plan=plan))
+
+    def balance(self, user_id: str) -> Optional[CreditStatus]:
+        """The user's credit balance, to show in your app ("120 credits left").
+
+        Answers with ``enabled=False`` when credits are not enabled for the
+        app. Never raises; ``None`` when FiscaLLM cannot be reached.
+        """
+        if self._disabled or not user_id or not self._api_key:
+            return None
+        try:
+            base = self._endpoint[: -len("/events")] if self._endpoint.endswith("/events") else self._endpoint
+            url = base + "/credits/balance?userId=" + urllib.parse.quote(str(user_id), safe="")
+            status, raw = self._get_json(url, {"authorization": "Bearer " + self._api_key})
+            if status != 200:
+                if status in (401, 403):
+                    self._warn_once("balance-%d" % status, "balance() was refused (%d); check the ingest key." % status)
+                return None
+            return _credit_status(json.loads(raw))
+        except Exception:
+            return None
+
+    async def abalance(self, user_id: str) -> Optional[CreditStatus]:
+        """``balance()`` for async code, run off the event loop."""
+        import asyncio
+
+        return await asyncio.get_running_loop().run_in_executor(None, lambda: self.balance(user_id))
+
+    def grant_credits(
+        self,
+        user_id: str,
+        *,
+        credits: float,
+        bucket: Optional[str] = None,
+        idempotency_key: str,
+    ) -> Optional[CreditStatus]:
+        """Adds credits to a user, e.g. after they buy a top-up or redeem a
+        promo. ``bucket`` is "promo" (given away) or "purchased" (paid for);
+        ``idempotency_key`` is your id for this grant, e.g. the purchase or
+        invoice id, and retries with the same key are ignored, so a webhook
+        redelivery cannot grant twice.
+
+        Answers with the new balance. Never raises; ``None`` when the grant
+        did not go through — retry with the same ``idempotency_key``.
+        """
+        if self._disabled or not user_id or not self._api_key:
+            return None
+        try:
+            if (
+                not isinstance(credits, (int, float))
+                or isinstance(credits, bool)
+                or not 0 < credits < float("inf")
+                or not idempotency_key
+                or bucket not in (None, "promo", "purchased")
+            ):
+                self._warn_once("invalid-grant", 'grant_credits() needs a positive credits, an idempotency_key, and a bucket of "promo" or "purchased"; skipped')
+                return None
+            body = {"userId": str(user_id), "credits": credits, "idempotencyKey": str(idempotency_key)}
+            if bucket:
+                body["bucket"] = bucket
+            url = self._endpoint[: -len("/events")] + "/credits/grant" if self._endpoint.endswith("/events") else self._endpoint
+            status, raw = self._post_json(url, {"content-type": "application/json", "authorization": "Bearer " + self._api_key}, json.dumps(body).encode())
+            if status != 200:
+                if status in (401, 403):
+                    self._warn_once("grant-%d" % status, "grant_credits() was refused (%d); check the ingest key." % status)
+                return None
+            return _credit_status(json.loads(raw))
+        except Exception:
+            return None
+
+    async def agrant_credits(
+        self,
+        user_id: str,
+        *,
+        credits: float,
+        bucket: Optional[str] = None,
+        idempotency_key: str,
+    ) -> Optional[CreditStatus]:
+        """``grant_credits()`` for async code, run off the event loop."""
+        import asyncio
+
+        return await asyncio.get_running_loop().run_in_executor(
+            None, lambda: self.grant_credits(user_id, credits=credits, bucket=bucket, idempotency_key=idempotency_key)
+        )
 
     def flush(self) -> None:
         """Sends everything queued, waiting at most a few seconds. Never raises."""
@@ -535,14 +697,23 @@ class Meter:
             self._recent.pop(uid, None)
         return items
 
-    def _count_call(self, uid: str) -> None:
+    def _count_call(self, uid: str, tokens: int) -> None:
         """A tracked call counts against the remembered answer right away, so
-        "3 left" becomes "2 left" without waiting for the server to see it."""
+        "3 left" becomes "2 left" without waiting for the server to see it.
+        Tokens only move the numbers: credits may cover the overflow, so
+        whether the user is still allowed is the server's call."""
         hit = self._check_cache.get(uid)
         if not hit or not hit[1].limits:
             return
         result = hit[1]
-        limits = tuple(replace(l, used=l.used + 1, remaining=max(0, l.remaining - 1)) if l.unit == "requests" else l for l in result.limits)
+        limits = tuple(
+            replace(l, used=l.used + 1, remaining=max(0, l.remaining - 1))
+            if l.unit == "requests"
+            else replace(l, used=l.used + tokens, remaining=max(0, l.remaining - tokens))
+            if l.unit == "tokens" and tokens > 0
+            else l
+            for l in result.limits
+        )
         reached = next((l for l in limits if l.unit == "requests" and l.remaining <= 0), None)
         if reached is not None and result.allow:
             result = replace(result, allow=False, reason="%s plan limit reached (%d of %d AI calls)" % (result.plan or "plan", reached.used, reached.limit))
@@ -619,7 +790,7 @@ class Meter:
     def _send(self, batch: List[Dict[str, Any]], url: Optional[str] = None, field: str = "events") -> None:
         url = url or self._endpoint
         body = json.dumps({field: batch}).encode()
-        headers = {"content-type": "application/json", "authorization": f"Bearer {self._api_key}", "user-agent": "fiscallm-python/0.6.1"}
+        headers = {"content-type": "application/json", "authorization": f"Bearer {self._api_key}", "user-agent": "fiscallm-python/0.8.0"}
         for attempt in range(2):
             try:
                 status = self._post(url, headers, body)

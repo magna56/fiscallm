@@ -164,12 +164,24 @@ const SPEC = {
                   type: "object",
                   properties: {
                     period: { type: "string", enum: ["day", "month", "total"], description: "UTC day, UTC calendar month, or never resets." },
-                    unit: { type: "string", enum: ["requests", "usd"], description: "requests = AI calls (one tracked event each)." },
+                    unit: { type: "string", enum: ["requests", "usd", "tokens"], description: "requests = AI calls (one tracked event each); tokens = input+output+cached+cache-write." },
                     limit: { type: "number" },
                     used: { type: "number" },
                     remaining: { type: "number" },
                     resetsAt: { type: ["string", "null"], format: "date-time" },
                   },
+                },
+              },
+              credits: {
+                type: ["object", "null"],
+                description: "Buyable-credit balance, or null when credits are not configured. coveringOverflow is true when credits keep the user allowed past a token cap.",
+                properties: {
+                  enabled: { type: "boolean" },
+                  balance: { type: "number" },
+                  buckets: { type: "object", properties: { promo: { type: "number" }, purchased: { type: "number" } } },
+                  tokensPerCredit: { type: "integer", description: "Tokens one credit buys (default 1000)." },
+                  coveringOverflow: { type: "boolean" },
+                  overflow: { type: "boolean" },
                 },
               },
               spentToday: money,
@@ -178,6 +190,52 @@ const SPEC = {
               monthlyLimit: { type: ["number", "null"], description: "Blocking per-user 30-day budget in USD, if set." },
             },
           }),
+          "400": error("userId is missing."),
+          "401": error("Missing or invalid key."),
+        },
+      },
+    },
+    "/v1/credits/grant": {
+      post: {
+        ...keyed,
+        tags: ["Limits"],
+        operationId: "grantCredits",
+        summary: "Grant buyable credits to a user",
+        description:
+          "For top-ups sold outside RevenueCat/Stripe (mapped products there grant automatically) and promos. Idempotent on idempotencyKey. Grants turn credits on with defaults (1 credit = 1,000 tokens) if they were off. Guide: https://fiscallm.com/credits",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["userId", "credits", "idempotencyKey"],
+                properties: {
+                  userId: { type: "string" },
+                  credits: { type: "number", exclusiveMinimum: 0 },
+                  bucket: { type: "string", enum: ["promo", "purchased"], description: "Default purchased; promo burns first." },
+                  idempotencyKey: { type: "string", description: "Your order id; retries reuse it." },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": ok("The user's credit status.", { type: "object" }),
+          "400": error("A field is missing or invalid."),
+          "401": error("Missing or invalid key."),
+        },
+      },
+    },
+    "/v1/credits/balance": {
+      get: {
+        ...keyed,
+        tags: ["Limits"],
+        operationId: "creditBalance",
+        summary: "A user's credit balance",
+        parameters: [{ name: "userId", in: "query", required: true, schema: { type: "string" } }],
+        responses: {
+          "200": ok("The user's credit status (enabled false when credits are not configured).", { type: "object" }),
           "400": error("userId is missing."),
           "401": error("Missing or invalid key."),
         },

@@ -6,7 +6,7 @@ import { Prose, SiteFooter, SiteHeader } from "@/components/site";
 export const metadata: Metadata = {
   title: "Docs · FiscaLLM",
   alternates: { canonical: "/docs" },
-  description: "Set up FiscaLLM: the SDK, AI limits by plan, RevenueCat and Stripe, user IDs, prices and the API.",
+  description: "Set up FiscaLLM: the SDK, metering any model (self-hosted Qwen, Claude/Codex wrappers), AI limits by plan, manual plans, custom model prices, credits, RevenueCat and Stripe, and the API.",
 };
 
 export default function DocsPage() {
@@ -22,7 +22,7 @@ export default function DocsPage() {
           <a href="/how-it-works">How it works</a>.
         </p>
         <p>
-          Fastest: <a href="#ai-setup">let your AI coding assistant do it</a>. Otherwise follow the quickstart below.
+          Fastest: <a href="#ai-setup">let your AI coding assistant do it</a>, or pick a <a href="#quick-setup">quick setup recipe</a> (1M tokens/day cap + credits, self-hosted Qwen, Claude/Codex wrapper, own checkout). Otherwise follow the quickstart below.
         </p>
 
         <h2 id="quickstart">Quickstart</h2>
@@ -31,7 +31,7 @@ export default function DocsPage() {
             <a href="/login">Sign in</a> and create an app. Copy the ingest key (shown once) and store it on your backend as <code>FISCALLM_KEY</code>.
           </li>
           <li>Install the SDK on your backend and track each AI call (below).</li>
-          <li>Add the webhook URL from the app&apos;s Setup page to RevenueCat (below).</li>
+          <li>Add the webhook URL from the app&apos;s Setup page to RevenueCat (below). No RevenueCat or Stripe? Skip this: set plans yourself with <a href="#any-model"><code>meter.setPlan</code></a>.</li>
         </ol>
         <p>The Setup page shows when the first event and the first webhook arrive, and how many of your AI users it could match to RevenueCat. No RevenueCat? <a href="#revenue-api">Send revenue with the API</a>.</p>
 
@@ -68,6 +68,60 @@ export default function DocsPage() {
         <pre>
           <code>{SKILL_PROMPT}</code>
         </pre>
+
+        <h2 id="quick-setup">Quick setup recipes</h2>
+        <p>Four setups, five minutes each. All need the same start: create an app, put its ingest key on your backend as <code>FISCALLM_KEY</code>, <code>npm install fiscallm</code> (or <code>pip install fiscallm</code>), one meter per process/request. The <a href="#ai-setup">setup skill</a> does any of these for you — it only needs your key.</p>
+        <h3 id="recipe-cap-credits">A. Cap users at 1M tokens/day, sell credits past it</h3>
+        <ol>
+          <li>Dashboard → <strong>Limits &amp; credits</strong>: add a limit per plan (e.g. <code>paid</code>, day, 1,000,000 tokens), turn credits on (1 credit = 1,000 tokens), map your RevenueCat consumable / Stripe one-time product to credits granted.</li>
+          <li>Gate each AI call with <code>check()</code>, then track it. Past the cap, <code>allow</code> stays true while the credit balance covers overflow; at zero, show your top-up offer.</li>
+        </ol>
+        <pre><code>{`const { allow, limits, credits } = await meter.check(userId);
+if (!allow) return Response.json({ paywall: true, topUp: true }, { status: 402 });
+const res = await openai.chat.completions.create({ model, messages });
+meter.trackOpenAI(res, { userId }); // or trackAnthropic / trackTokens
+// remaining today: limits?.[0]?.remaining · credits left: credits?.balance`}</code></pre>
+        <pre><code>{`r = meter.check(user_id)
+if not r.allow: return paywall()
+res = client.chat.completions.create(model=model, messages=messages)
+meter.track_openai(res, user_id=user_id)`}</code></pre>
+        <h3 id="recipe-self-hosted">B. Self-hosted Qwen (vLLM / Ollama)</h3>
+        <ol>
+          <li>Point your OpenAI client at vLLM (<code>:8000/v1</code>) or Ollama (<code>:11434/v1</code>) as today; report usage per user — no provider or price needed:</li>
+        </ol>
+        <pre><code>{`meter.trackOpenAICompatible(res, { userId }); // provider defaults to "self-hosted"
+// counts you read yourself:
+meter.trackTokens({ userId, model: "Qwen/Qwen3-32B", inputTokens, outputTokens });`}</code></pre>
+        <pre><code>{`meter.track_openai_compatible(res, user_id=user_id)
+meter.track_tokens(user_id=user_id, model="Qwen/Qwen3-32B", input_tokens=n_in, output_tokens=n_out)`}</code></pre>
+        <ol start={2}>
+          <li>Dashboard → Settings → <strong>Model prices</strong>: set your GPU cost in $/1M tokens (hourly GPU cost ÷ sustained tokens/hour × 1M) so margin math works. Token caps and credits work before this; only dollar cost is $0 until set.</li>
+          <li>Add the cap/credits from recipe A. Full guide: <a href="/guides/meter-self-hosted-llm-per-user">meter a self-hosted LLM per user</a>.</li>
+        </ol>
+        <h3 id="recipe-wrapper">C. SaaS wrapper around Claude or Codex</h3>
+        <p>You pay one Anthropic/OpenAI bill; FiscaLLM meters each of <em>your</em> users against it, so one heavy user cannot eat the margin:</p>
+        <pre><code>{`const { allow } = await meter.check(userId);
+if (!allow) return Response.json({ paywall: true }, { status: 402 });
+const msg = await anthropic.messages.create({ model, max_tokens, messages });
+meter.trackAnthropic(msg, { userId, feature: "chat" });
+// Codex / OpenAI: meter.trackOpenAICompatible(res, { userId, provider: "openai" })`}</code></pre>
+        <pre><code>{`r = meter.check(user_id)
+msg = anthropic.messages.create(model=model, max_tokens=1024, messages=messages)
+meter.track_anthropic(msg, user_id=user_id, feature="chat")`}</code></pre>
+        <p>Then recipe A for caps/credits. Guide: <a href="/guides/saas-wrapper-claude-codex-metering">metering a SaaS wrapper around Claude or Codex</a>.</p>
+        <h3 id="recipe-own-checkout">D. No RevenueCat or Stripe: your own checkout</h3>
+        <p>Call these from your payment webhook; <code>check()</code> enforces the plan and credits from then on:</p>
+        <pre><code>{`await meter.setPlan(userId, "pro", { expiresAt: periodEnd }); // subscription paid/renewed
+await meter.grantCredits(userId, { credits: 500, idempotencyKey: orderId }); // top-up bought
+await meter.setPlan(userId, "free"); // cancelled / refunded`}</code></pre>
+        <pre><code>{`meter.set_plan(user_id, "pro", expires_at=period_end)
+meter.grant_credits(user_id, credits=500, idempotency_key=order_id)`}</code></pre>
+        <h3 id="verify-setup">Verify (all recipes)</h3>
+        <ol>
+          <li>Deploy, make one AI request: Setup page shows “First AI event received” within seconds, and the user appears with tokens.</li>
+          <li>Test the gate: set a 1-token/day cap on a test plan → <code>check()</code> returns <code>allow: false</code>; grant 10 credits → <code>allow: true</code> with <code>credits.coveringOverflow</code>. Restore the real cap.</li>
+        </ol>
+        <p><strong>Common errors:</strong> always allowed = no limit saved for that plan, or <code>userId</code> does not match the billing/manual-plan id. Balance not moving = credits off or top-up product unmapped. Self-hosted cost $0 = no custom model price yet. 401 = <code>FISCALLM_KEY</code> missing. Streaming with no usage = add <code>stream_options: {"{ include_usage: true }"}</code>.</p>
 
         <h2 id="sdk">The SDK</h2>
         <div className="my-5 rounded-2xl border border-[#6d5dfc]/20 bg-[#6d5dfc]/[0.06] p-4 text-sm">
@@ -122,6 +176,14 @@ meter.trackOpenAI(res, { userId, feature: "chat" });`}</code>
               <td>A <code>generateContent</code> result, from <code>@google/genai</code> or REST</td>
             </tr>
             <tr>
+              <td><code>meter.trackOpenAICompatible(res, ctx)</code></td>
+              <td>An OpenAI-shaped result from vLLM, Ollama, OpenAI/Codex or any compatible API. Provider defaults to <code>self-hosted</code></td>
+            </tr>
+            <tr>
+              <td><code>meter.trackTokens({`{ userId, model, inputTokens, outputTokens }`})</code></td>
+              <td>Token counts you read yourself, for a self-hosted model or your own serving logs. Provider defaults to <code>self-hosted</code></td>
+            </tr>
+            <tr>
               <td><code>meter.track(event)</code></td>
               <td>Anything else: tokens, or an exact <code>costUsd</code> for images and voice</td>
             </tr>
@@ -130,7 +192,8 @@ meter.trackOpenAI(res, { userId, feature: "chat" });`}</code>
         <p>
           <code>ctx</code> is <code>{`{ userId, feature?, provider?, model? }`}</code>. <code>feature</code> is your own label (&quot;chat&quot;,
           &quot;summary&quot;) to break cost down by. For OpenAI-compatible APIs such as Groq, OpenRouter or DeepSeek, use{" "}
-          <code>trackOpenAI(res, {`{ userId, provider: "groq" }`})</code>.
+          <code>trackOpenAI(res, {`{ userId, provider: "groq" }`})</code>. Running the model yourself, or wrapping Claude/Codex in a SaaS?
+          See <a href="#any-model">Meter any model</a> below.
         </p>
         <h3 id="units">Images, audio and video</h3>
         <p>
@@ -214,7 +277,8 @@ meter = Meter(api_key=os.environ["FISCALLM_KEY"])  # one per process
 
 res = client.chat.completions.create(model=model, messages=messages)
 meter.track_openai(res, user_id=user_id, feature="chat")
-# also: track_anthropic, track_gemini, track(...)
+# also: track_anthropic, track_gemini, track_openai_compatible (vLLM/Ollama/OpenAI/Codex),
+# track_tokens(user_id=..., model=..., input_tokens=..., output_tokens=...), track(...)
 
 # Streams, sync or async: iterate the returned stream
 stream = meter.track_stream(response_stream, user_id=user_id)
@@ -358,8 +422,22 @@ re_001,user_7,refund,2026-10-12,20,20,pro_monthly,`}</code>
         <h2 id="prices">Prices</h2>
         <p>
           Cost is calculated on our side from the providers&apos; public list prices, including cached tokens, cache writes and long-prompt pricing, and
-          the price that applied on the day of each call. If you pay less, add a discount for a provider or your own prices for a model under Settings
-          → Your AI prices. Models without a price are listed there too; their cost counts as zero until you add one or send <code>costUsd</code>.
+          the price that applied on the day of each call. If you pay less — or the model is yours and has no list price — add a discount for a
+          provider or your own prices for a model, in $/1M tokens, under Settings → Model prices, or with the API:
+        </p>
+        <pre>
+          <code>{`POST https://fiscallm.com/api/v1/model-prices
+Authorization: Bearer <FISCALLM_KEY>
+{ "provider": "self-hosted", "model": "Qwen/Qwen3-32B",
+  "inputPerMtok": 0.28, "outputPerMtok": 0.28 }   // USD per 1M tokens; provider defaults to "self-hosted"
+
+GET  https://fiscallm.com/api/v1/model-prices     // your custom prices`}</code>
+        </pre>
+        <p>
+          For a self-hosted model, derive the price from your GPU: hourly cost divided by sustained tokens per hour (for example $1.80/hour at
+          1,800 tokens/second is about $0.28 per 1M tokens). Worked example:{" "}
+          <Link href="/guides/meter-self-hosted-llm-per-user">metering a self-hosted LLM per user</Link>. Models without a price are listed in
+          Settings too; their cost counts as zero until you add one or send <code>costUsd</code>.
         </p>
         <p>
           The same table ships in the TypeScript SDK (0.7.0 and later) for your own code, with no network call:
@@ -503,8 +581,10 @@ if not r.allow:
           </li>
           <li>
             <strong>Your own plans</strong>: if your database knows the plan better than RevenueCat or Stripe (teams, promo access, no billing
-            connected), pass it: <code>meter.check(userId, {"{ plan: \"team\" }"})</code> (<code>plan=&quot;team&quot;</code> in Python) and add a limit
-            for <code>team</code>.
+            connected), either pass it per check — <code>meter.check(userId, {"{ plan: \"team\" }"})</code> (<code>plan=&quot;team&quot;</code> in
+            Python) — or store it once with <code>meter.setPlan(userId, &quot;team&quot;)</code> / <code>POST /api/v1/users/plan</code> and plain{" "}
+            <code>meter.check(userId)</code> uses it from then on. Add a limit for <code>team</code> either way. See{" "}
+            <a href="#any-model">Meter any model</a>.
           </li>
           <li>
             <strong>A renewal that arrives late</strong> does not drop a paying user to the free limits: a subscription counts as paid for a day
@@ -545,8 +625,9 @@ Authorization: Bearer fsk_…
         <p>
           Grant credits by mapping a purchase to a credit pack: a RevenueCat{" "}
           <code>NON_RENEWING_PURCHASE</code> consumable, a Stripe one-time payment,{" "}
-          <code>trackRevenue</code> with <code>oneTime</code>, or directly with{" "}
-          <code>POST /v1/credits/grant</code>. The same <code>meter.check()</code> call then reports the
+          <code>trackRevenue</code> with <code>oneTime</code>, or directly from your own checkout&apos;s payment webhook with{" "}
+          <code>meter.grantCredits(userId, {"{ credits, idempotencyKey: orderId }"})</code> / <code>POST /v1/credits/grant</code> — no
+          RevenueCat or Stripe needed. The same <code>meter.check()</code> call then reports the
           balance for your paywall or top-up screen:
         </p>
         <pre>
@@ -561,6 +642,56 @@ meter.trackOpenAI(reply, { userId });`}</code>
         </pre>
         <p>
           More on pricing packs and the cap → top-up flow: <Link href="/credits">Credits and allowances</Link>.
+        </p>
+
+        <h2 id="any-model">Meter any model: self-hosted and wrappers</h2>
+        <p>
+          FiscaLLM does not care who runs the model. A Qwen model on your own GPU (vLLM, Ollama), a SaaS wrapper around Claude or Codex, and a
+          hosted API are metered the same way — tokens per user, a cap per plan, credits past it — and none of it needs RevenueCat or Stripe.
+          (TypeScript SDK 0.11.0+, Python 0.9.0+.)
+        </p>
+        <pre>
+          <code>{`// Self-hosted, OpenAI-shaped response (vLLM, Ollama): provider defaults to "self-hosted"
+const res = await qwen.chat.completions.create({ model: "Qwen/Qwen3-32B", messages });
+meter.trackOpenAICompatible(res, { userId });
+
+// Self-hosted, counts from your own code or logs
+meter.trackTokens({ userId, model: "Qwen/Qwen3-32B", inputTokens, outputTokens });
+
+// Wrapper around a hosted model
+meter.trackAnthropic(msg, { userId });          // Claude
+meter.trackOpenAICompatible(res, { userId });   // Codex / OpenAI
+
+# Python
+meter.track_openai_compatible(res, user_id=user_id)
+meter.track_tokens(user_id=user_id, model="Qwen/Qwen3-32B",
+                   input_tokens=input_tokens, output_tokens=output_tokens)
+meter.track_anthropic(msg, user_id=user_id)`}</code>
+        </pre>
+        <ul>
+          <li>
+            <strong>Price your own model.</strong> A self-hosted model has no list price, so set one in $/1M tokens from your GPU cost: dashboard
+            Settings → Model prices, or <code>POST /api/v1/model-prices</code> (see <a href="#prices">Prices</a>). Until then its tokens still
+            count toward token caps; only the dollar cost is zero.
+          </li>
+          <li>
+            <strong>Set plans yourself.</strong> <code>await meter.setPlan(userId, &quot;pro&quot;)</code> (Python:{" "}
+            <code>meter.set_plan(user_id, &quot;pro&quot;)</code>), or <code>POST /api/v1/users/plan</code> with{" "}
+            <code>{`{ "userId": "...", "plan": "pro" }`}</code> — or set it by hand on the Limits page under Manual plans. Call it when the
+            plan changes, with <code>expiresAt</code> for when the paid period ends (omit for no expiry; a <code>null</code> plan clears it);
+            <code>meter.check(userId)</code> then enforces that plan&apos;s limits with no billing connection, and an unexpired manual plan
+            wins over the RevenueCat/Stripe record. A plan passed to <code>check</code> directly still wins for that call.
+          </li>
+          <li>
+            <strong>Sell credits your way.</strong> Grant from your own checkout webhook with{" "}
+            <code>meter.grantCredits(userId, {"{ credits: 500, idempotencyKey: orderId }"})</code>; 1 credit = 1,000 tokens by default, spent
+            only past the cap. See <a href="#credits">Credits and top-ups</a>.
+          </li>
+        </ul>
+        <p>
+          Guides: <Link href="/guides/meter-self-hosted-llm-per-user">meter a self-hosted LLM per user</Link> (GPU-cost pricing, cap, credits)
+          and <Link href="/guides/saas-wrapper-claude-codex-metering">metering a SaaS wrapper around Claude or Codex</Link> (wrapper margin,
+          per-user cap, credits through your own checkout).
         </p>
 
         <h2 id="caps">Spending caps</h2>
@@ -692,7 +823,10 @@ Content-Type: application/json
         </pre>
         <p>
           Up to 100 events per request. The response is <code>202</code> with <code>{`{ accepted, duplicates, unpriced }`}</code>. Events with an
-          <code>id</code> already received are counted as duplicates and ignored, so retrying is safe. Timestamps may be up to 90 days old.
+          <code>id</code> already received are counted as duplicates and ignored, so retrying is safe. Timestamps may be up to 90 days old. For a
+          self-hosted model send <code>&quot;provider&quot;: &quot;self-hosted&quot;</code> and your model name, and set its price with{" "}
+          <code>POST /api/v1/model-prices</code> (above); plans and credits have their own endpoints,{" "}
+          <code>POST /api/v1/users/plan</code> and <code>POST /api/v1/credits/grant</code>, all in <a href="/openapi.json">openapi.json</a>.
         </p>
 
         <h2 id="read-api">Read API</h2>
